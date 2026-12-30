@@ -14,7 +14,8 @@ export const RESULT_OWING_ITEM_STATUSES = new Set([
 export function evidenceMissingResult(evidence: RunItemEvidence): boolean {
   return (
     RESULT_OWING_ITEM_STATUSES.has(evidence.item.status) &&
-    evidence.results[0]?.status.toLowerCase() !== evidence.item.status
+    (evidence.item.stage === "technical_stop" ||
+      evidence.results[0]?.status.toLowerCase() !== evidence.item.status)
   );
 }
 
@@ -105,13 +106,23 @@ export function itemRowReading(
     return { disposition: "未执行", tone: "muted" };
   }
   const status = item.status;
+  const certainty = item.checkpoint?.effectCertainty ?? null;
+  const publication = item.failure?.resultPublication;
+  if (publication !== undefined) {
+    return {
+      disposition:
+        !publication.primaryCompleted && effectUnconfirmed(certainty)
+          ? "文件效果待核对"
+          : "结果写入失败",
+      tone: "warning",
+    };
+  }
   if (item.missingResult === true && RESULT_OWING_ITEM_STATUSES.has(status)) {
     return {
       disposition: "文件结果缺失",
       tone: "warning",
     };
   }
-  const certainty = item.checkpoint?.effectCertainty ?? null;
   const unconfirmed =
     effectUnconfirmed(certainty) ||
     (status === "success" && certainty === "none");

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from collections.abc import Iterator
 from dataclasses import dataclass
 
 from mediaflow.domain.automation import AutomationTaskDefinition
@@ -13,6 +14,7 @@ from mediaflow.domain.configuration_management import (
 )
 from mediaflow.domain.media_discovery import DiscoveryBudgets
 from mediaflow.domain.security import ApiPermission
+from mediaflow.domain.storage import StorageEntry, StorageError, StorageErrorCode
 
 
 @dataclass(frozen=True)
@@ -173,17 +175,11 @@ def live_definition(managed, definition_id):
 
 
 class BoundedScopeReader:
-    """Complete Run once walk: bounded active reads and immediate-child entries.
-
-    Budgets cover both observations, but an intentional stability wait consumes
-    no read budget. Concurrent directory reads share the same counters.
-    """
+    """One automatic run's budget for discovery and selected-directory completion."""
 
     def __init__(
         self, storage, *, root="", maximum_entries=None, maximum_directories=None, seconds=None
     ):
-        import threading
-
         budgets = DiscoveryBudgets()
         self._budgets = budgets
         self._root = root
@@ -198,67 +194,49 @@ class BoundedScopeReader:
         self._maximum_directories = (
             budgets.max_visited_directories if maximum_directories is None else maximum_directories
         )
-        self._lock = threading.Lock()
 
-    def __getattr__(self, key):
-        return getattr(self._storage, key)
-
-    def list(self, path, *args, **kwargs):
+    def pages(self, path: str) -> Iterator[tuple[StorageEntry, ...]]:
         import time
         from pathlib import PurePosixPath
 
-        from mediaflow.domain.storage import StorageError, StorageErrorCode
-
-        started = time.monotonic()
-
         def refuse(message):
-            raise StorageError(StorageErrorCode.IO_ERROR, "list", path, message)
+            raise StorageError(StorageErrorCode.IO_ERROR, "list_page", path, message)
 
-        with self._lock:
-            self._directories += 1
-            remaining = self._seconds_remaining
-            if self._directories > self._maximum_directories or remaining <= 0:
-                refuse("complete Run once scope exceeded its read budget")
-        seen = set()
+        self._directories += 1
+        if self._directories > self._maximum_directories or self._seconds_remaining <= 0:
+            refuse("automatic discovery exceeded its read budget")
+        parent = PurePosixPath(path)
         try:
-            relative = PurePosixPath(path).relative_to(PurePosixPath(self._root))
+            relative = parent.relative_to(PurePosixPath(self._root))
         except ValueError:
-            refuse("complete Run once scope returned an unsafe directory")
+            refuse("automatic discovery returned an unsafe directory")
         if len(relative.parts) > self._budgets.max_depth:
-            refuse("complete Run once scope exceeded its depth budget")
+            refuse("automatic discovery exceeded its depth budget")
 
-        def entries():
-            cursor = None
-            cursors = set()
-            while True:
-                with self._lock:
-                    self._pages += 1
-                    if self._pages > self._budgets.max_page_fetches:
-                        refuse("complete Run once scope exceeded its page budget")
+        seen: set[str] = set()
+        cursors: set[str] = set()
+        cursor = None
+        total = None
+        while True:
+            self._pages += 1
+            if self._pages > self._budgets.max_page_fetches or self._seconds_remaining <= 0:
+                refuse("automatic discovery exceeded its page or read budget")
+            started = time.monotonic()
+            try:
                 page = self._storage.list_page(path, limit=self._budgets.page_limit, cursor=cursor)
-                if len(page.entries) > self._budgets.page_limit:
-                    refuse("complete Run once scope returned an oversized page")
-                yield from page.entries
-                cursor = page.next_cursor
-                if cursor is None:
-                    return
-                if (
-                    not isinstance(cursor, str)
-                    or not cursor
-                    or cursor in cursors
-                    or len(cursor.encode("utf-8")) > self._budgets.max_cursor_bytes
-                ):
-                    refuse("complete Run once scope returned an invalid or repeated cursor")
-                cursors.add(cursor)
-
-        try:
-            for entry in entries():
+            finally:
+                self._seconds_remaining -= time.monotonic() - started
+            if self._seconds_remaining < 0:
+                refuse("automatic discovery exceeded its read budget")
+            if len(page.entries) > self._budgets.page_limit:
+                refuse("automatic discovery returned an oversized page")
+            for entry in page.entries:
                 candidate = PurePosixPath(entry.path)
                 if (
                     candidate.is_absolute()
                     or ".." in candidate.parts
                     or "\\" in entry.path
-                    or candidate.parent != PurePosixPath(path)
+                    or candidate.parent != parent
                     or str(candidate) != entry.path
                     or entry.name != candidate.name
                     or len(entry.path.encode("utf-8")) > self._budgets.max_path_bytes
@@ -266,20 +244,30 @@ class BoundedScopeReader:
                     or len(entry.name.encode("utf-8")) > self._budgets.max_entry_name_bytes
                     or entry.path in seen
                 ):
-                    refuse("complete Run once scope returned an unsafe or duplicate entry")
+                    refuse("automatic discovery returned an unsafe or duplicate entry")
                 seen.add(entry.path)
-                with self._lock:
-                    self._entries += 1
-                    if self._entries > self._maximum_entries:
-                        refuse("complete Run once scope exceeded its read budget")
-                if time.monotonic() - started > remaining:
-                    refuse("complete Run once scope exceeded its read budget")
-                yield entry
-            if time.monotonic() - started > remaining:
-                refuse("complete Run once scope exceeded its read budget")
-        finally:
-            with self._lock:
-                self._seconds_remaining -= time.monotonic() - started
+            self._entries += len(page.entries)
+            if self._entries > self._maximum_entries:
+                refuse("automatic discovery exceeded its entry budget")
+            cursor = page.next_cursor
+            if total is None:
+                total = page.total
+            if total is not None and (
+                page.total != total or len(seen) > total or (cursor is None and len(seen) != total)
+            ):
+                refuse("automatic discovery returned an incomplete directory")
+            if cursor is not None:
+                if (
+                    not isinstance(cursor, str)
+                    or not cursor
+                    or cursor in cursors
+                    or len(cursor.encode("utf-8")) > self._budgets.max_cursor_bytes
+                ):
+                    refuse("automatic discovery returned an invalid or repeated cursor")
+                cursors.add(cursor)
+            yield tuple(page.entries)
+            if cursor is None:
+                return
 
 
 def assert_schedule_continuity(managed, job, definition):

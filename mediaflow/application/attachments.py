@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import posixpath
 import re
+from collections.abc import Iterable
 from dataclasses import replace
 
 from mediaflow.domain.manual_safety import redact_evidence_text
@@ -29,14 +30,19 @@ class AttachmentDiscovery:
     """Discovers same-directory sidecars through the read-only Storage port."""
 
     def discover(
-        self, storage: Storage, primary: StorageLocation, policy: AttachmentPolicy
+        self,
+        storage: Storage,
+        primary: StorageLocation,
+        policy: AttachmentPolicy,
+        *,
+        entries: Iterable[StorageEntry] | None = None,
     ) -> MediaFileSet:
         if not policy.enabled:
             return MediaFileSet(primary)
         parent, filename = posixpath.split(primary.path)
         primary_stem, _ = posixpath.splitext(filename)
         attachments: list[MediaAttachment] = []
-        for entry in storage.list(parent):
+        for entry in entries if entries is not None else storage.list(parent):
             if entry.entry_type is not StorageEntryType.FILE or entry.path == primary.path:
                 continue
             attachment = self._classify(entry, primary_stem, policy, primary.storage_id)

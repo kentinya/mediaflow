@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import replace
 from datetime import UTC, datetime
 from uuid import NAMESPACE_URL, uuid4, uuid5
@@ -14,6 +15,7 @@ from mediaflow.application.task_flow_settlement import (
     TaskFlowSettlementInputs,
     settle_task_flow,
 )
+from mediaflow.domain.failure import FailureExplanation
 from mediaflow.domain.media_evidence import PipelineEvidence
 from mediaflow.domain.organizer import (
     ExecutionEffectCertainty,
@@ -22,6 +24,7 @@ from mediaflow.domain.organizer import (
     OrganizePolicy,
 )
 from mediaflow.domain.task_persistence import (
+    AUTOMATION_UNSELECTED_STAGE,
     SETTLED_ITEM_STATUSES,
     FileOperationLockRepository,
     PersistentResultRecord,
@@ -33,7 +36,7 @@ from mediaflow.domain.task_persistence import (
     TaskItemStatus,
     require_retryable_task_command,
 )
-from mediaflow.domain.task_scheduling import TaskSourceOwnedError
+from mediaflow.domain.task_scheduling import TaskClaimFenceLost, TaskSourceOwnedError
 
 
 class TaskLockError(RuntimeError):
@@ -355,10 +358,13 @@ class PersistentTaskCoordinator:
             if result.error and status not in {TaskItemStatus.PARTIAL, TaskItemStatus.FAILED}:
                 status = TaskItemStatus.FAILED
         plan = result.plan
+        stage = "failed" if status.retryable else "completed"
+        if not result.counts_toward_limit:
+            stage = AUTOMATION_UNSELECTED_STAGE
         return replace(
             item,
             status=status,
-            stage="completed" if not status.retryable else "failed",
+            stage=stage,
             updated_at=now,
             plan_id=plan.plan_id if plan else None,
             destination_storage_id=(
@@ -743,6 +749,7 @@ class KernelTaskCoordinator(PersistentTaskCoordinator):
         source_version: object | None = None,
         enforce_source_ownership: bool = False,
         exclude_failed_history: bool = False,
+        defer_processing: bool = False,
     ) -> PersistentTaskItem:
         """Start one concrete source under the live Task claim.
 
@@ -783,6 +790,7 @@ class KernelTaskCoordinator(PersistentTaskCoordinator):
             source_version=source_version,
             enforce_source_ownership=enforce_source_ownership,
             exclude_failed_history=exclude_failed_history,
+            defer_processing=defer_processing,
             now=self._clock(),
         )
 
@@ -805,13 +813,25 @@ class KernelTaskCoordinator(PersistentTaskCoordinator):
         now = self._clock()
         completed = self.completed_item(item, result, analysis_only=analysis_only, now=now)
         result_record = self._result(completed, result, now)
-        self._scheduling.complete_item(
-            self._claim,
-            completed,
-            result=result_record,
-            evidence=result.evidence,
-            now=now,
-        )
+        try:
+            self._scheduling.complete_item(
+                self._claim,
+                completed,
+                result=result_record,
+                evidence=result.evidence,
+                now=now,
+            )
+        except TaskClaimFenceLost:
+            raise
+        except Exception:
+            # A lost acknowledgement is not a failed write. Read back the
+            # exact attempt; never resend the publication or the Storage call.
+            if not any(
+                stored.result_id == result_record.result_id and stored.task_id == completed.task_id
+                for stored in self.repository.list_results_for_item(completed.item_id)
+            ):
+                raise
+            self._keepalive()
 
     def begin_mutation(self, item: PersistentTaskItem, action: str) -> None:
         """Record the durable effect boundary immediately before Storage work.
@@ -828,6 +848,45 @@ class KernelTaskCoordinator(PersistentTaskCoordinator):
             action,
             now=self._clock(),
         )
+
+    def start_batch_item(self, item: PersistentTaskItem) -> PersistentTaskItem:
+        """Start processing the attempt already admitted during discovery."""
+        self._keepalive()
+        now = self._clock()
+        return self._scheduling.record_item(
+            self._claim,
+            replace(item, status=TaskItemStatus.PROCESSING, stage="pipeline", updated_at=now),
+            now=now,
+        )
+
+    def stop_undispatched_batch_items(
+        self,
+        items: Iterable[PersistentTaskItem],
+        *,
+        cancelled: bool,
+    ) -> None:
+        """Close automatic items whose calls never started, without a formal Result."""
+        self._keepalive()
+        now = self._clock()
+        status = TaskItemStatus.CANCELLED if cancelled else TaskItemStatus.FAILED
+        failure = (
+            FailureExplanation(
+                category="workflow_failure",
+                message="本轮整理停止，未处理该文件。",
+                durable_state="文件未执行",
+                side_effects="none",
+                retry_safe=True,
+                next_action="查看本轮任务失败原因，核对来源后再发起整理。",
+            ).encode()
+            if not cancelled
+            else "task cancelled"
+        )
+        for item in items:
+            self._scheduling.record_item(
+                self._claim,
+                replace(item, status=status, stage=status.value, updated_at=now, error=failure),
+                now=now,
+            )
 
     def protected_mutation_paths(
         self, *, exclude_item_id: str | None = None

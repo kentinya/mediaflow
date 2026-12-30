@@ -9,12 +9,60 @@ that keeps the change additive and avoids a schema migration for a projection co
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass
 from typing import Any
 
 FAILURE_ERROR_PREFIX = "mediaflow-failure-v1:"
 MAX_FAILURE_FIELD_LENGTH = 256
 MAX_FAILURE_ERROR_LENGTH = 2048
+PUBLICATION_OPERATION_CODES = frozenset({"CREATE_DIRECTORY", "MOVE", "COPY", "LINK"})
+
+
+@dataclass(frozen=True)
+class ResultPublicationEvidence:
+    """Executor facts retained when the formal Result could not be published."""
+
+    code: str
+    effect_certainty: str
+    completed_operations: tuple[str, ...]
+    primary_completed: bool
+
+    def __post_init__(self) -> None:
+        if not re.fullmatch(r"result_write_failed|SQLITE_[0-9]{1,5}", self.code):
+            raise ValueError("invalid Result publication code")
+        if self.effect_certainty not in {
+            "verified_complete",
+            "attempted_unverified",
+            "none",
+            "unknown",
+        }:
+            raise ValueError("invalid effect certainty for an absent Result")
+        if len(self.completed_operations) > len(PUBLICATION_OPERATION_CODES) or any(
+            step not in PUBLICATION_OPERATION_CODES for step in self.completed_operations
+        ):
+            raise ValueError("invalid completed operation codes")
+        if not isinstance(self.primary_completed, bool):
+            raise ValueError("invalid primary completion flag")
+
+    def document(self) -> dict[str, object]:
+        return {
+            "code": self.code,
+            "effectCertainty": self.effect_certainty,
+            "completedOperations": list(self.completed_operations),
+            "primaryCompleted": self.primary_completed,
+        }
+
+    @classmethod
+    def from_document(cls, value: object) -> ResultPublicationEvidence:
+        if not isinstance(value, dict) or not isinstance(value.get("completedOperations"), list):
+            raise ValueError("invalid Result publication evidence")
+        return cls(
+            value["code"],
+            value["effectCertainty"],
+            tuple(value["completedOperations"]),
+            value["primaryCompleted"],
+        )
 
 
 @dataclass(frozen=True)
@@ -27,6 +75,7 @@ class FailureExplanation:
     side_effects: str
     retry_safe: bool
     next_action: str
+    result_publication: ResultPublicationEvidence | None = None
 
     def __post_init__(self) -> None:
         for name in (
@@ -45,9 +94,13 @@ class FailureExplanation:
                 raise ValueError(f"failure explanation {name} contains control characters")
         if not isinstance(self.retry_safe, bool):
             raise ValueError("failure explanation retry_safe must be boolean")
+        if self.result_publication is not None and (
+            self.category != "result_persistence" or self.retry_safe
+        ):
+            raise ValueError("invalid Result publication failure")
 
     def document(self) -> dict[str, object]:
-        return {
+        document: dict[str, object] = {
             "category": self.category,
             "message": self.message,
             "durableState": self.durable_state,
@@ -55,6 +108,9 @@ class FailureExplanation:
             "retrySafe": self.retry_safe,
             "nextAction": self.next_action,
         }
+        if self.result_publication is not None:
+            document["resultPublication"] = self.result_publication.document()
+        return document
 
     def encode(self) -> str:
         encoded = FAILURE_ERROR_PREFIX + json.dumps(
@@ -81,6 +137,11 @@ def decode_failure_explanation(value: Any) -> FailureExplanation | None:
             side_effects=payload["sideEffects"],
             retry_safe=payload["retrySafe"],
             next_action=payload["nextAction"],
+            result_publication=(
+                ResultPublicationEvidence.from_document(payload["resultPublication"])
+                if "resultPublication" in payload
+                else None
+            ),
         )
     except (KeyError, TypeError, ValueError, json.JSONDecodeError):
         return None
@@ -98,6 +159,7 @@ __all__ = [
     "MAX_FAILURE_ERROR_LENGTH",
     "MAX_FAILURE_FIELD_LENGTH",
     "FailureExplanation",
+    "ResultPublicationEvidence",
     "decode_failure_explanation",
     "failure_document",
 ]

@@ -72,7 +72,7 @@ from mediaflow.domain.recognition import (
 )
 from mediaflow.domain.recognition_review import RecognitionSelection
 from mediaflow.domain.scanner import CancellationToken, FileScanStatus, ScanError, Scanner
-from mediaflow.domain.storage import Storage
+from mediaflow.domain.storage import Storage, StorageEntry
 
 
 class StrategyMutationError(ReadOnlyStorageMutationError):
@@ -427,6 +427,7 @@ class StrategyTestRunner:
         storage_path: str | None = None,
         source_storage: Storage | None = None,
         resource_root: str | None = None,
+        source_directory_entries: tuple[StorageEntry, ...] | None = None,
     ) -> StrategyTestResult:
         # Validate the policy graph locally. The recognized item, not an unrelated
         # policy in the same graph, determines which live Provider must be available.
@@ -454,7 +455,16 @@ class StrategyTestRunner:
                 context.size,
                 context.modified_at,
             )
-            parsed = self._nfo_enricher.enrich(storage, nfo_context, parsed)
+            parsed = self._nfo_enricher.enrich(
+                storage,
+                nfo_context,
+                parsed,
+                **(
+                    {"entries": source_directory_entries}
+                    if source_directory_entries is not None
+                    else {}
+                ),
+            )
         recognition = self._recognition.recognize(RecognitionContext(context, parsed))
         if forced_recognition_type_id is not None and recognition_selection is not None:
             raise StrategyConfigurationError(

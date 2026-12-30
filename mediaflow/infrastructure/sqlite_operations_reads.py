@@ -37,6 +37,7 @@ from mediaflow.domain.operations_run import (
     statuses_for_disposition,
 )
 from mediaflow.domain.task_persistence import (
+    TECHNICAL_STOP_STAGE,
     PersistentResultRecord,
     PersistentTaskItem,
     TaskItemStatus,
@@ -1548,12 +1549,12 @@ class SQLiteOperationsReadRepository:
             missing_result_statuses = {
                 row["status"]: int(row["value_count"])
                 for row in self._connection.execute(
-                    """SELECT i.status, COUNT(*) AS value_count
+                    f"""SELECT i.status, COUNT(*) AS value_count
                     FROM task_items i
                     WHERE i.task_id = ? AND i.status IN ('success', 'partial', 'failed')
-                      AND i.item_id NOT IN (
+                      AND (i.stage = '{TECHNICAL_STOP_STAGE}' OR i.item_id NOT IN (
                           SELECT item_id FROM task_results WHERE task_id = ?
-                      )
+                      ))
                     GROUP BY i.status""",
                     (task_id, task_id),
                 )
@@ -1674,6 +1675,7 @@ class SQLiteOperationsReadRepository:
                     ) AS page
                     LEFT JOIN latest current_result ON current_result.item_id = page.item_id
                         AND current_result.attempt_order = 1 AND current_result.status = page.status
+                        AND page.stage <> '{TECHNICAL_STOP_STAGE}'
                     ORDER BY page.created_at {direction}, page.item_id {direction}""",
                     (task_id, task_id, *page_parameters, limit + 1),
                 ).fetchall()

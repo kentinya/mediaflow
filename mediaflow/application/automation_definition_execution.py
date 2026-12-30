@@ -22,8 +22,10 @@ from mediaflow.application.media_organizer import (
     IncompleteOrganizingScope,
     MediaOrganizerBatchResult,
     MediaOrganizerService,
+    directory_read_diagnostic,
 )
 from mediaflow.application.organizer import OrganizerExecutor
+from mediaflow.application.result_publication import ResultPublicationFailed
 from mediaflow.application.scanner import StorageScanner, normalize_resource_root
 from mediaflow.application.task_runtime import KernelTaskCoordinator, PersistentTaskCoordinator
 from mediaflow.domain.automation import (
@@ -32,12 +34,14 @@ from mediaflow.domain.automation import (
     AutomationTaskRunMode,
 )
 from mediaflow.domain.library import ResourceLibrary, ScanMode
+from mediaflow.domain.scanner import ScanError
 from mediaflow.domain.storage import (
     StorageError,
     StorageErrorCode,
     storage_mutation_guard,
 )
 from mediaflow.domain.task_persistence import PersistentTask, PersistentTaskStatus
+from mediaflow.domain.task_scheduling import TaskClaimFenceLost
 
 StorageFactory = Callable[..., dict[str, object]]
 ProviderFactory = Callable[[tuple[str, ...]], object]
@@ -164,7 +168,7 @@ class DefinitionScopedExecutionService:
         except AutomationCancelled:
             self._cancel_task_if_running(coordinator, task.task_id)
             raise
-        except AutomationClaimLost:
+        except (AutomationClaimLost, TaskClaimFenceLost, ResultPublicationFailed):
             raise
         except IncompleteOrganizingScope as error:
             self._fail_task(task.task_id, message=str(error))
@@ -172,11 +176,11 @@ class DefinitionScopedExecutionService:
                 task.task_id,
                 AutomationFailureEvidence(
                     error.reason,
-                    "complete scope proof failed before any media effect",
+                    directory_read_diagnostic(error.errors[0]),
                     "none",
                     False,
-                    "narrow the saved source scope or repair unreadable entries, "
-                    "then start a new Run once; no prefix was executed",
+                    "restore the source directory's readability or narrow the saved scope, "
+                    "then start a new run; no files were moved",
                 ),
             ) from error
         except Exception as error:
@@ -381,7 +385,9 @@ class DefinitionScopedExecutionService:
             )
             raise self._failure(
                 category,
-                "configured source scope root is unavailable",
+                directory_read_diagnostic(
+                    ScanError(scope_root, error.operation, error.code, datetime.now(UTC))
+                ),
                 False,
                 "restore the configured source directory and explicitly retry the occurrence",
             ) from error
@@ -460,14 +466,11 @@ class DefinitionScopedExecutionService:
 
         from mediaflow.application.automation_execution_intent import BoundedScopeReader
 
-        scanner_storages = (
-            {key: BoundedScopeReader(value, root=scope_root) for key, value in storages.items()}
-            if run_once
-            else storages
-        )
+        scanner = StorageScanner(storages, logger=self._logger)
+        reader = BoundedScopeReader(storages[resource.storage_id], root=scope_root)
         service = MediaOrganizerService(
             strategy,
-            StorageScanner(scanner_storages, logger=self._logger),
+            scanner,
             storages,
             {item.library_id: item for item in getattr(self._configuration, "media_libraries", ())},
             self._configuration.strategy.recognition_type_policies,
@@ -506,13 +509,13 @@ class DefinitionScopedExecutionService:
                 else None
             ),
         )
-        summary = service.process_library(
+        summary = service.process_automation_batch(
             scoped,
+            scanner=scanner,
+            pages=reader.pages,
             execute=execute,
             limit=task.item_limit,
-            cancellation_check=workflow_stop,
-            # An unreadable directory still prevents a partial traversal from executing.
-            require_readable_scope=True,
+            stopped=workflow_stop,
         )
         if cancellation_check():
             self._cancel_task_if_running(coordinator, task.task_id)

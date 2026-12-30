@@ -19,7 +19,7 @@ from mediaflow.domain.parser import (
     ParseWarning,
     ParseWarningCode,
 )
-from mediaflow.domain.storage import Storage, StorageEntryType, StorageError
+from mediaflow.domain.storage import Storage, StorageEntry, StorageEntryType, StorageError
 
 _UNSAFE_XML = re.compile(rb"<!\s*(?:DOCTYPE|ENTITY)\b", re.IGNORECASE)
 _DATE_YEAR = re.compile(r"^(\d{4})(?:[-/.]\d{1,2}[-/.]\d{1,2})?$")
@@ -209,15 +209,23 @@ class StorageNfoEnricher:
     def __init__(self, parser: NfoParser | None = None) -> None:
         self.parser = parser or NfoParser()
 
-    def enrich(self, storage: Storage, context: FileContext, parsed: ParseResult) -> ParseResult:
+    def enrich(
+        self,
+        storage: Storage,
+        context: FileContext,
+        parsed: ParseResult,
+        *,
+        entries: tuple[StorageEntry, ...] | None = None,
+    ) -> ParseResult:
         parent, filename = posixpath.split(context.path)
         stem = posixpath.splitext(filename)[0]
-        try:
-            entries = storage.list(parent)
-        except StorageError as error:
-            return _warning(
-                parsed, ParseWarningCode.NFO_READ_FAILED, f"NFO list failed: {error.code.value}"
-            )
+        if entries is None:
+            try:
+                entries = storage.list(parent)
+            except StorageError as error:
+                return _warning(
+                    parsed, ParseWarningCode.NFO_READ_FAILED, f"NFO list failed: {error.code.value}"
+                )
         files = {
             item.name.casefold(): item
             for item in entries

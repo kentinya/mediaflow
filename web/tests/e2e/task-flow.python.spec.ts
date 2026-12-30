@@ -147,7 +147,11 @@ test("a mixed file population completes the flow with independent file facts", a
   const row = page
     .getByRole("table")
     .getByRole("row")
-    .filter({ hasText: "电影" });
+    .filter({
+      has: page.locator(
+        `[id="mf-task-center-run-${encodeURIComponent(taskId)}"]`,
+      ),
+    });
   await expect(row).toHaveCount(1);
   await expect(row.getByText("已完成", { exact: true })).toBeVisible();
   await row.getByRole("button", { name: /电影/ }).click();
@@ -348,7 +352,7 @@ test("a saved flow failure stays authoritative beside its real file effects", as
     .filter({ has: page.getByText("失败", { exact: true }) });
   await expect(failedRow).toHaveCount(1);
   await expect(failedRow.getByText("失败", { exact: true })).toBeVisible();
-  await expect(failedRow.getByText(/已完成（恢复成功）/)).toHaveCount(0);
+  await expect(failedRow.getByRole("cell", { name: /^已完成/ })).toHaveCount(0);
   await failedRow.getByRole("button", { name: /电影/ }).click();
   const detail = page.getByRole("dialog", { name: "运行详情" });
   await detail.waitFor();
@@ -358,7 +362,9 @@ test("a saved flow failure stays authoritative beside its real file effects", as
   await expect(
     flow.getByRole("heading", { name: "任务流程失败" }),
   ).toBeVisible();
-  await expect(detail.getByText(/已完成（恢复成功）/)).toHaveCount(0);
+  await expect(flow.getByRole("heading", { name: /^流程已完成/ })).toHaveCount(
+    0,
+  );
 
   // The Automation record reads the same failed flow with the current
   // explanation: the real file success stays visible and the resolved
@@ -481,7 +487,9 @@ test("a saved flow failure stays authoritative beside its real file effects", as
       .getByRole("region", { name: "状态与流程" })
       .getByRole("heading", { name: "任务流程失败" }),
   ).toBeVisible();
-  await expect(narrowDetail.getByText(/已完成（恢复成功）/)).toHaveCount(0);
+  await expect(
+    narrowDetail.getByRole("heading", { name: /^流程已完成/ }),
+  ).toHaveCount(0);
   await page.screenshot({
     fullPage: true,
     path: testInfo.outputPath("task-flow-publication-failure-narrow.png"),

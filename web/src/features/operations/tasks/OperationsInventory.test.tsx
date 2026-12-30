@@ -3094,43 +3094,33 @@ describe("Operations run inventory landing", () => {
     );
   });
 
-  it("only claims recovered completion when the whole run really succeeded", async () => {
-    // B46.4-02: the server publishes the per-item truth as ``status`` plus the
-    // ``recovered_completion`` facet.  A run whose sibling was ignored keeps its
-    // real failed state and its "失败" label; only a run whose every necessary
-    // item has exact success proof may say "已完成（恢复成功）".
+  it("shows the same completed status with or without recovery", async () => {
     const user = userEvent.setup();
-    const mixed = runDocument({
-      run_id: "mixed-run",
-      task_id: "mixed-run",
-      command_label: "混合结果",
-      status: "failed",
+    const completed = runDocument({
+      run_id: "completed-run",
+      task_id: "completed-run",
+      source_scope: "常规整理",
+      status: "completed",
       recovered_completion: false,
-      total_items: 2,
-      completed_items: 0,
-      failed_items: 2,
-      processed_items: 2,
+      total_items: 1,
+      completed_items: 1,
+      processed_items: 1,
       current_stage: null,
     });
-    const recovered = runDocument({
+    const recovered = {
+      ...completed,
       run_id: "recovered-run",
       task_id: "recovered-run",
-      command_label: "恢复完成",
-      status: "completed",
+      source_scope: "元数据修正后整理",
       recovered_completion: true,
-      total_items: 2,
-      completed_items: 0,
-      failed_items: 2,
-      processed_items: 2,
-      current_stage: null,
-    });
+    };
     stubFetch(async (input) => {
       const url = String(input);
       if (url.startsWith("/api/operations/runs?")) {
         return jsonResponse(
           pageDocument({
-            items: [mixed, recovered],
-            status_counts: { failed: 1, completed: 1 },
+            items: [completed, recovered],
+            status_counts: { completed: 2 },
             attention_count: 0,
             total: 2,
             summary: summaryDocument({
@@ -3142,8 +3132,8 @@ describe("Operations run inventory landing", () => {
           }),
         );
       }
-      if (url === "/api/operations/runs/mixed-run") {
-        return jsonResponse(mixed);
+      if (url === "/api/operations/runs/completed-run") {
+        return jsonResponse(completed);
       }
       if (url === "/api/operations/runs/recovered-run") {
         return jsonResponse(recovered);
@@ -3151,42 +3141,29 @@ describe("Operations run inventory landing", () => {
       return jsonResponse({ error: { code: "not_found" } }, 404);
     });
     authStore.setToken(TOKEN);
-    renderApp("/operations?run=mixed-run");
+    renderApp("/operations");
 
     const table = await screen.findByRole("table", { busy: false });
-    const rows = within(table).getAllByRole("row");
-    const mixedRow = rows.find((row) => row.textContent?.includes("混合结果"));
-    const recoveredRow = rows.find((row) =>
-      row.textContent?.includes("恢复完成"),
-    );
-    if (mixedRow === undefined || recoveredRow === undefined) {
-      throw new Error("the exact run rows were not rendered");
-    }
-    expect(within(mixedRow).getByText("失败")).toBeVisible();
-    expect(within(mixedRow).queryByText(/已完成（恢复成功）/)).toBeNull();
-    expect(within(recoveredRow).getByText("已完成（恢复成功）")).toBeVisible();
+    expect(within(table).queryByText(/恢复成功/)).toBeNull();
+    for (const name of ["常规整理", "元数据修正后整理"]) {
+      const row = within(table).getByRole("row", { name: new RegExp(name) });
+      expect(within(row).getByText("已完成", { exact: true })).toBeVisible();
+      await user.click(
+        within(row).getByRole("button", { name: new RegExp(name) }),
+      );
 
-    // The selected mixed run never explains itself as an all-item success.
-    const detail = await screen.findByRole("dialog", { name: "运行详情" });
-    expect(within(detail).getAllByText("失败").length).toBeGreaterThan(0);
-    expect(
-      within(detail).queryByText(/每个必要条目都有精确关联的真实成功证据/),
-    ).toBeNull();
-    // Selecting the really recovered run publishes that exact claim.
-    await user.click(
-      within(recoveredRow).getByRole("button", { name: /恢复完成/ }),
-    );
-    const recoveredDetail = await screen.findByRole("dialog", {
-      name: "运行详情",
-    });
-    expect(
-      await within(recoveredDetail).findByText("流程已完成（恢复成功）"),
-    ).toBeVisible();
-    expect(
-      within(recoveredDetail).getByText(
-        "必要文件效果均已验证，原处理记录仍可查阅。",
-      ),
-    ).toBeVisible();
+      const detail = await screen.findByRole("dialog", { name: "运行详情" });
+      expect(
+        await within(detail).findByRole("heading", {
+          name: /^流程已完成$/,
+        }),
+      ).toBeVisible();
+      expect(within(detail).queryByText(/恢复成功/)).toBeNull();
+      await user.click(
+        within(detail).getByRole("button", { name: "关闭详情" }),
+      );
+      await waitFor(() => expect(detail).not.toBeInTheDocument());
+    }
   });
 
   it("automatically re-reads the visible inventory and active overview", async () => {

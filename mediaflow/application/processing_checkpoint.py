@@ -25,6 +25,7 @@ from mediaflow.domain.processing_checkpoint import (
 )
 from mediaflow.domain.task_persistence import (
     SETTLED_TASK_FLOW_STATUSES,
+    TECHNICAL_STOP_STAGE,
     TaskItemStatus,
     require_retryable_task_command,
 )
@@ -346,7 +347,12 @@ class ProcessingCheckpointService:
         )
         latest = results[0] if results else None
         prior = results[1:]
+        technical_stop = item.stage == TECHNICAL_STOP_STAGE
+        if technical_stop:
+            # Results from earlier attempts cannot describe this stopped attempt.
+            latest, prior = None, results
         failure = decode_failure_explanation(item.error) or (latest.failure if latest else None)
+        publication = failure.result_publication if failure is not None else None
         certainty = latest.effect_certainty if latest else EffectCertainty.UNKNOWN
         if latest is None and failure is not None and failure.side_effects == "none":
             # The durable failure envelope is the only evidence for this
@@ -385,12 +391,23 @@ class ProcessingCheckpointService:
             certainty = EffectCertainty.NONE
         completed = latest.completed_operations if latest else ()
         uncertain = latest.uncertain_effects if latest else ()
+        if technical_stop:
+            certainty = (
+                _certainty(publication.effect_certainty)
+                if publication is not None
+                else EffectCertainty.UNKNOWN
+            )
+            completed = publication.completed_operations if publication is not None else ()
         error_category = _error_category(item_status, item.stage, latest, failure)
         confirmation_expired = (
             item.status is TaskItemStatus.WAITING_CONFIRM
             and task.status in SETTLED_TASK_FLOW_STATUSES
         )
-        blocker = None if confirmation_expired else _select_blocker(item_status, blockers)
+        blocker = (
+            None
+            if confirmation_expired or technical_stop
+            else _select_blocker(item_status, blockers)
+        )
         configuration = self._configuration(
             task.configuration_snapshot_id, task.configuration_snapshot_digest
         )
@@ -421,6 +438,8 @@ class ProcessingCheckpointService:
             )
         if confirmation_expired:
             retry_safety, actions, refusal = RetrySafety.UNSAFE, (), "task_flow_ended"
+        if technical_stop:
+            retry_safety, actions, refusal = RetrySafety.UNSAFE, (), "replay_not_offered"
         library_kind, library_id = split_library_identity(item.resource_library_id)
         payload = {
             "task_id": item.task_id,

@@ -96,6 +96,10 @@ export interface TaskFailureExplanation {
   readonly sideEffects: string;
   readonly retrySafe: boolean;
   readonly nextAction: string;
+  readonly resultPublication?: {
+    readonly code: string;
+    readonly primaryCompleted: boolean;
+  };
 }
 
 export interface TaskSummary {
@@ -330,6 +334,10 @@ function normalizeFailure(value: unknown): TaskFailureExplanation | null {
   }
   const source = readRecord(value, "failure");
   try {
+    const publication =
+      source["resultPublication"] === undefined
+        ? null
+        : readRecord(source["resultPublication"], "failure.resultPublication");
     return {
       category: text(source, "category"),
       message: text(source, "message"),
@@ -337,6 +345,14 @@ function normalizeFailure(value: unknown): TaskFailureExplanation | null {
       sideEffects: text(source, "sideEffects"),
       retrySafe: flag(source, "retrySafe"),
       nextAction: text(source, "nextAction"),
+      ...(publication === null
+        ? {}
+        : {
+            resultPublication: {
+              code: text(publication, "code"),
+              primaryCompleted: flag(publication, "primaryCompleted"),
+            },
+          }),
     };
   } catch {
     return fail();

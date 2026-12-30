@@ -52,6 +52,7 @@ from mediaflow.domain.task_persistence import (
     HISTORY_UNAVAILABLE_ITEM_STAGE,
     SETTLED_ITEM_STATUSES,
     SETTLED_TASK_FLOW_STATUSES,
+    TECHNICAL_STOP_STAGE,
     PersistentResultRecord,
     PersistentTask,
     PersistentTaskItem,
@@ -2430,7 +2431,10 @@ class SQLiteTaskQueueRepository:
                         "this TaskItem already recorded an outcome that is not a supported "
                         "remaining-analysis continuation; it is not started again"
                     )
-                if not self._scheduled_item_effect_history_is_replay_safe_locked(item.item_id):
+                if (
+                    stored.stage == TECHNICAL_STOP_STAGE
+                    or not self._scheduled_item_effect_history_is_replay_safe_locked(item.item_id)
+                ):
                     raise TaskSchedulingError(
                         "this TaskItem recorded a non-empty or unverified effect; it is never "
                         "started again"

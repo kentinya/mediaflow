@@ -201,7 +201,7 @@ function RunInventoryRows({
     const status = (
       <>
         <span className={run.attention ? "mf-run-attention" : undefined}>
-          {run.recoveredCompletion ? "已完成（恢复成功）" : runStatusLabel(run)}
+          {runStatusLabel(run)}
         </span>
         {run.status === "unknown" && "（证据不足）"}
         {run.problemTypes.length > 0 && (

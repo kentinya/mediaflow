@@ -17,6 +17,7 @@ from dataclasses import replace
 from datetime import UTC, datetime
 
 from mediaflow.application.manual_organize_execution import TECHNICAL_STOP_ITEM_ERROR
+from mediaflow.application.result_publication import ResultPublicationFailed
 from mediaflow.application.task_flow_settlement import (
     TaskFlowSettlementInputs,
     settle_task_flow,
@@ -27,6 +28,7 @@ from mediaflow.domain.manual_execution import (
     ManualExecution,
     ManualExecutionStatus,
 )
+from mediaflow.domain.manual_safety import bounded_identity_path
 from mediaflow.domain.media_discovery import (
     DiscoveryStatus,
     MediaDiscovery,
@@ -36,6 +38,7 @@ from mediaflow.domain.media_discovery import (
 from mediaflow.domain.task_persistence import (
     NON_ORGANIZING_ITEM_STAGES,
     SETTLED_ITEM_STATUSES,
+    TECHNICAL_STOP_STAGE,
     PersistentTask,
     PersistentTaskStatus,
     TaskItemStatus,
@@ -421,6 +424,9 @@ class ManualTaskEngineWorker:
                 return self._settle_pending_control(claim)
             raise
         except Exception as error:  # noqa: BLE001 - a Worker must never crash the loop
+            publication = error if isinstance(error, ResultPublicationFailed) else None
+            if publication is not None:
+                self._notice(self._bounded_notice(claim.task_id, publication))
             state = self._scheduling.state(claim.task_id)
             if state is not None and state.mutation_in_flight:
                 # The Files pass raised, so every application call of this
@@ -429,16 +435,19 @@ class ManualTaskEngineWorker:
                 # slot forever: retire it and settle the flow under the live
                 # claim exactly as the automatic channel does, instead of
                 # parking the Task behind a result that was never saved.
-                settled = self._settle_finished_unknown_execution_pass(claim, execution)
+                settled = self._settle_finished_unknown_execution_pass(
+                    claim, execution, publication=publication
+                )
                 if settled is not None:
                     return settled
-                self._notice(self._bounded_notice(claim.task_id, error))
+                if publication is None:
+                    self._notice(self._bounded_notice(claim.task_id, error))
                 return self._task(claim.task_id)
             raise
         return self._finish_execution(claim, finished)
 
     def _settle_finished_unknown_execution_pass(
-        self, claim, execution: ManualExecution
+        self, claim, execution: ManualExecution, *, publication: ResultPublicationFailed | None
     ) -> PersistentTask | None:
         """Settle one raised Files pass whose marked attempt has technically ended.
 
@@ -456,7 +465,7 @@ class ManualTaskEngineWorker:
         """
 
         try:
-            settled = self._settle_ended_execution_pass(claim, execution)
+            settled = self._settle_ended_execution_pass(claim, execution, publication=publication)
         except Exception:  # noqa: BLE001 - the caller keeps the unproved boundary
             return None
         state = self._scheduling.state(claim.task_id)
@@ -464,7 +473,9 @@ class ManualTaskEngineWorker:
             return None
         return settled
 
-    def _settle_ended_execution_pass(self, claim, execution: ManualExecution) -> PersistentTask:
+    def _settle_ended_execution_pass(
+        self, claim, execution: ManualExecution, *, publication: ResultPublicationFailed | None
+    ) -> PersistentTask:
         """Retire the ended attempt and settle one raised Files execution pass.
 
         Only the current owner reaches this boundary, and only after its own
@@ -486,9 +497,11 @@ class ManualTaskEngineWorker:
         now = self._clock()
         ended_item_id = state.mutation_item_id
         if ended_item_id is not None:
-            self._retire_ended_attempt(claim, ended_item_id, now)
+            publication = self._retire_ended_attempt(claim, ended_item_id, now, publication)
         if state.control_request is TaskControl.CANCEL:
-            return self._settle_ended_pass_cancellation(claim, execution, ended_item_id, now)
+            return self._settle_ended_pass_cancellation(
+                claim, execution, ended_item_id, now, publication=publication
+            )
         if state.control_request is not None:
             # A non-cancel control keeps its own settlement boundary; the
             # retirement above already preserved the ended attempt's evidence.
@@ -497,7 +510,10 @@ class ManualTaskEngineWorker:
         if execution is not None and ended_item_id is not None:
             try:
                 projection = self._execution.technical_stop_settlement(
-                    execution.execution_id, ended_item_id=ended_item_id, now=now
+                    execution.execution_id,
+                    ended_item_id=ended_item_id,
+                    publication=publication,
+                    now=now,
                 )
             except Exception:  # noqa: BLE001 - an unreadable execution is never closed by guesswork
                 projection = None
@@ -575,7 +591,13 @@ class ManualTaskEngineWorker:
         return self._task(claim.task_id)
 
     def _settle_ended_pass_cancellation(
-        self, claim, execution: ManualExecution | None, ended_item_id: str | None, now: datetime
+        self,
+        claim,
+        execution: ManualExecution | None,
+        ended_item_id: str | None,
+        now: datetime,
+        *,
+        publication: ResultPublicationFailed | None,
     ) -> PersistentTask:
         """Settle the accepted cancel of a pass that ended technically.
 
@@ -611,6 +633,7 @@ class ManualTaskEngineWorker:
                 projection = self._execution.technical_stop_settlement(
                     execution.execution_id,
                     ended_item_id=ended_item_id,
+                    publication=publication,
                     cancelled=True,
                     now=now,
                 )
@@ -790,6 +813,9 @@ class ManualTaskEngineWorker:
         except (TaskClaimFenceLost, AutomationClaimLost):
             return None
         except Exception as error:  # noqa: BLE001 - a Worker must never crash the loop
+            publication = error if isinstance(error, ResultPublicationFailed) else None
+            if publication is not None:
+                self._notice(self._bounded_notice(claim.task_id, publication))
             state = self._scheduling.state(claim.task_id)
             if state is not None and state.mutation_in_flight:
                 # The pass raised.  When every concrete item already recorded its
@@ -799,19 +825,23 @@ class ManualTaskEngineWorker:
                 # boundary (no recorded outcome, or a queued/processing sibling)
                 # is never converted into a retryable failure: it keeps its claim
                 # and marker for inspection exactly as before.
-                settled = self._settle_finished_unknown_pass(claim)
+                settled = self._settle_finished_unknown_pass(claim, publication=publication)
                 if settled is not None:
                     return settled
-                self._notice(self._bounded_notice(claim.task_id, error))
+                if publication is None:
+                    self._notice(self._bounded_notice(claim.task_id, error))
                 return self._task(claim.task_id)
             if state is not None and state.control_request is not None:
                 return self._settle_pending_control(claim)
-            self._notice(self._bounded_notice(claim.task_id, error))
+            if publication is None:
+                self._notice(self._bounded_notice(claim.task_id, error))
             self._record_failure(claim, error, initial_execution_stage="failed")
             return self._task(claim.task_id)
         return self._settle_automatic(claim)
 
-    def _settle_finished_unknown_pass(self, claim) -> PersistentTask | None:
+    def _settle_finished_unknown_pass(
+        self, claim, *, publication: ResultPublicationFailed | None
+    ) -> PersistentTask | None:
         """Settle one raised pass whose marked attempt has technically ended.
 
         The runner raised, so every call of this round — including the one that
@@ -827,7 +857,9 @@ class ManualTaskEngineWorker:
         """
 
         try:
-            settled = self._settle_automatic(claim, retire_ended_attempt=True)
+            settled = self._settle_automatic(
+                claim, retire_ended_attempt=True, publication=publication
+            )
         except Exception:  # noqa: BLE001 - the caller keeps the unproved boundary
             return None
         state = self._scheduling.state(claim.task_id)
@@ -835,7 +867,13 @@ class ManualTaskEngineWorker:
             return None
         return settled
 
-    def _settle_automatic(self, claim, *, retire_ended_attempt: bool = False) -> PersistentTask:
+    def _settle_automatic(
+        self,
+        claim,
+        *,
+        retire_ended_attempt: bool = False,
+        publication: ResultPublicationFailed | None = None,
+    ) -> PersistentTask:
         """Publish the honest flow outcome of one finished automatic pass.
 
         The flow decision is the one shared settlement rule (Slice 48 RO-1): a
@@ -851,8 +889,6 @@ class ManualTaskEngineWorker:
         if not self._heartbeat(claim):
             return self._task(claim.task_id)
         state = self._scheduling.state(claim.task_id)
-        if state is not None and state.control_request is not None:
-            return self._settle_pending_control(claim)
         task = self._task(claim.task_id)
         now = self._clock()
         items = self._repository.list_items(task.task_id)
@@ -861,8 +897,10 @@ class ManualTaskEngineWorker:
             # that ended technical attempt under the live claim before any
             # population check.  A missing Result never blocks this closure,
             # never manufactures a Result, and never holds the slot by itself.
-            self._retire_ended_attempt(claim, state.mutation_item_id, now)
+            self._retire_ended_attempt(claim, state.mutation_item_id, now, publication)
             items = self._repository.list_items(task.task_id)
+        if state is not None and state.control_request is not None:
+            return self._settle_pending_control(claim)
         machine = tuple(
             value
             for value in items
@@ -964,7 +1002,9 @@ class ManualTaskEngineWorker:
             raise
         return self._task(claim.task_id)
 
-    def _retire_ended_attempt(self, claim, item_id: str, now: datetime) -> None:
+    def _retire_ended_attempt(
+        self, claim, item_id: str, now: datetime, publication: ResultPublicationFailed | None
+    ) -> ResultPublicationFailed | None:
         """Retire one technically ended attempt that never published a Result.
 
         The pass that owned the marked mutation boundary raised, so its call has
@@ -978,18 +1018,32 @@ class ManualTaskEngineWorker:
 
         item = self._repository.get_item(item_id)
         if item is None or item.task_id != claim.task_id:
-            return
+            return None
         if item.status not in {TaskItemStatus.PENDING, TaskItemStatus.PROCESSING}:
-            return
+            return None
+        if publication is not None and (publication.item_id, publication.attempt) != (
+            item.item_id,
+            item.attempts,
+        ):
+            publication = None
         retired = replace(
             item,
             status=TaskItemStatus.FAILED,
-            stage="technical_stop",
+            stage=TECHNICAL_STOP_STAGE,
             updated_at=now,
             error=TECHNICAL_STOP_ITEM_ERROR,
             progress=None,
         )
+        if publication is not None:
+            retired = replace(
+                retired,
+                plan_id=publication.plan_id,
+                destination_storage_id=publication.destination_storage_id,
+                destination_path=publication.destination_path,
+                error=publication.failure.encode(),
+            )
         self._scheduling.record_item(claim, retired, now=now)
+        return publication
 
     def _settle_pending_control(self, claim) -> PersistentTask:
         """Settle one accepted control at the owner's safe boundary.
@@ -1355,6 +1409,15 @@ class ManualTaskEngineWorker:
 
     @staticmethod
     def _bounded_notice(task_id: str, error: BaseException) -> str:
+        if isinstance(error, ResultPublicationFailed):
+            target = bounded_identity_path(error.destination_path)
+            evidence = error.evidence
+            return (
+                f"Task {task_id} item {error.item_id} attempt {error.attempt}: {error}; "
+                f"target={target!r}, effect={evidence.effect_certainty}, "
+                f"primary_completed={evidence.primary_completed}, "
+                f"steps={','.join(evidence.completed_operations)}\n"
+            )
         code = getattr(error, "code", None)
         if not isinstance(code, str) or not code.strip():
             code = type(error).__name__

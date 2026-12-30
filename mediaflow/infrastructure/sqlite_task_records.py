@@ -20,6 +20,7 @@ from mediaflow.domain.media_evidence import (
     redact_pipeline_evidence,
 )
 from mediaflow.domain.task_persistence import (
+    AUTOMATION_UNSELECTED_STAGE,
     NON_ORGANIZING_ITEM_STAGES,
     PersistentResultRecord,
     PersistentTask,
@@ -367,8 +368,8 @@ class SQLiteTaskRecordRepository:
         if not values:
             return result
         placeholders = ", ".join("?" for _ in values)
-        non_organizing_stages = tuple(sorted(NON_ORGANIZING_ITEM_STAGES))
-        stage_placeholders = ", ".join("?" for _ in non_organizing_stages)
+        unselected_stages = (AUTOMATION_UNSELECTED_STAGE, *sorted(NON_ORGANIZING_ITEM_STAGES))
+        stage_placeholders = ", ".join("?" for _ in unselected_stages)
         with self._lock:
             rows = self._connection.execute(
                 f"""SELECT task_id, status, COUNT(*) AS value_count
@@ -394,7 +395,7 @@ class SQLiteTaskRecordRepository:
                 FROM task_items i LEFT JOIN latest r ON r.item_id=i.item_id AND r.row_number=1
                 WHERE i.task_id IN ({placeholders})
                 GROUP BY i.task_id""",
-                (*values, *non_organizing_stages, *values),
+                (*values, *unselected_stages, *values),
             ).fetchall()
         for row in rows:
             result[row["task_id"]][row["status"]] = int(row["value_count"])

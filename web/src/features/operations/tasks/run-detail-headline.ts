@@ -20,7 +20,6 @@ export function runStatusTone(run: RunSummary): RunStatusTone {
   if (run.status === "waiting" || run.attention) return "attention";
   if (run.status === "pending") return "pending";
   if (run.status === "completed") {
-    if (run.recoveredCompletion) return "success";
     if (
       (run.fileResultCounts?.partial ?? run.partialItems ?? 0) > 0 ||
       (run.fileResultCounts?.failed ?? run.failedOnlyItems ?? 0) > 0 ||
@@ -255,12 +254,6 @@ export function runStatusHeadline(
   }
   switch (run.status) {
     case "completed":
-      if (run.recoveredCompletion) {
-        return {
-          title: "流程已完成（恢复成功）",
-          copy: "必要文件效果均已验证，原处理记录仍可查阅。",
-        };
-      }
       if (uncertain > 0) {
         return {
           title: "流程已完成，文件效果待核对",

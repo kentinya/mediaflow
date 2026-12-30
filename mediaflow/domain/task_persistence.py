@@ -188,6 +188,8 @@ SETTLED_TASK_FLOW_STATUSES = frozenset(
 #: can never become the very history that excludes or admits a later run.
 #: The per-item reason stays on the item's own bounded error text.
 HISTORY_EXCLUDED_ITEM_STAGE = "history_excluded"
+TECHNICAL_STOP_STAGE = "technical_stop"
+AUTOMATION_UNSELECTED_STAGE = "automation_unselected"
 
 #: TaskItem stage of one automatic pass that could not read the source's
 #: organizing history at all.  Fail-closed: the file was not processed and the
@@ -735,6 +737,9 @@ class PersistentTaskRepository(Protocol):
         statuses: tuple[str, ...] | None = None,
     ) -> tuple[PersistentTaskItem, ...]: ...
     def append_result(self, result: PersistentResultRecord) -> None: ...
+    def list_results_for_item(
+        self, item_id: str, *, limit: int = 32
+    ) -> tuple[PersistentResultRecord, ...]: ...
     def list_results(
         self,
         task_id: str,

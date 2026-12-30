@@ -1374,6 +1374,10 @@ class TransitionBoundaryTests(unittest.TestCase):
             # boundary, and the remote ticket consumes into a Task admission.
             "application/automatic_task_continuation.py",
             "application/manual_organize_execution.py",
+            # Existing execution paths distinguish a scheduling refusal from
+            # a failed Result write; they do not create another claim path.
+            "application/manual_organize_worker.py",
+            "application/media_organizer.py",
             "application/manual_recovery_continuation.py",
             "application/manual_task_continuation.py",
             "application/manual_task_engine.py",

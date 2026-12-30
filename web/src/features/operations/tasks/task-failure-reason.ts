@@ -23,6 +23,7 @@ const FAILURE_COPY: Readonly<Record<string, string>> = {
   naming_failure: "未能生成安全的目标名称",
   classification_failure: "未能确定安全的目标位置",
   workflow_failure: "整理流程未完成",
+  result_persistence: "整理结果写入失败",
 };
 
 /** Bounded Chinese reason for one persisted failure category. */

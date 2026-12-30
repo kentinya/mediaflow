@@ -740,7 +740,7 @@ class _OpenListHttpServer:
         self.get_mode = get_mode
         self.calls: list[tuple[str, str, dict[str, object] | None]] = []
         self.raw: dict[str, bytes] = {}
-        self.list_failures: dict[int, str] = {}
+        self.list_failures: dict[int | tuple[str, int], str] = {}
         self.list_responses: dict[int, dict[str, object]] = {}
         self.business_failures: dict[str, tuple[int, str]] = {}
         self.modified: dict[str, str] = {}
@@ -794,6 +794,10 @@ class _OpenListHttpServer:
                         self._list(body)
                     elif self.path == "/api/fs/get":
                         self._get(body)
+                    elif self.path == "/api/fs/mkdir":
+                        path = str(body["path"])
+                        state.entries[path] = (True, b"")
+                        self._envelope(None)
                     elif self.path == "/api/fs/move":
                         state._move(body)
                         self._envelope(None)
@@ -820,7 +824,7 @@ class _OpenListHttpServer:
                 if type(page) is not int or type(per_page) is not int or page < 1 or per_page < 1:
                     self._business(400, "invalid pagination")
                     return
-                mode = state.list_failures.get(page)
+                mode = state.list_failures.get((path, page), state.list_failures.get(page))
                 if mode == "http_500":
                     self._reply(500)
                     return

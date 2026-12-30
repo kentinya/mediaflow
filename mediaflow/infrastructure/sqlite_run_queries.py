@@ -17,6 +17,7 @@ from mediaflow.domain.task_persistence import (
     MEDIA_LIBRARY_TASK_COMMAND_PREFIX,
     SETTLED_ITEM_STATUSES,
     SETTLED_TASK_FLOW_STATUSES,
+    TECHNICAL_STOP_STAGE,
 )
 from mediaflow.infrastructure.sqlite_runtime_schema import (
     task_command_family_sql,
@@ -821,6 +822,7 @@ def run_query_sql() -> str:
                 LEFT JOIN task_results missing_results
                     ON missing_results.item_id = missing_items.item_id
                     AND missing_results.task_id = missing_items.task_id
+                    AND missing_items.stage <> '{TECHNICAL_STOP_STAGE}'
                 WHERE missing_items.task_id = {task_identity}
                 AND missing_items.status IN (
                     'success', 'partial', 'failed'
@@ -848,6 +850,7 @@ def run_query_sql() -> str:
                    FROM task_items i
                    LEFT JOIN latest r ON r.item_id = i.item_id
                        AND r.attempt_order = 1 AND r.status = i.status
+                       AND i.stage <> '{TECHNICAL_STOP_STAGE}'
                    WHERE i.task_id = task_status.task_id
                      AND i.status IN ('success', 'partial', 'failed')
                ) END AS file_result_counts,

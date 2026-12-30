@@ -23,6 +23,7 @@ import os
 import posixpath
 import re
 import shutil
+import sqlite3
 import tempfile
 import unittest
 from contextlib import contextmanager
@@ -52,7 +53,7 @@ from mediaflow.infrastructure.sqlite_runtime import SQLiteTaskRepository
 from mediaflow.interfaces.service_api import MediaFlowApi
 from tests.account_fixtures import AccountSessions
 from tests.task_engine_test_helpers import claim_and_run
-from tests.test_openlist_storage import FakeOpenListClient
+from tests.test_openlist_storage import FakeOpenListClient, _OpenListHttpServer
 
 ADMIN_TOKEN = "automation-run-once-admin"
 OPERATOR_TOKEN = "automation-run-once-operator"
@@ -567,7 +568,7 @@ class RunOnceApiTests(unittest.TestCase):
             execution_authority=value.api._automation.execution_authority,
         )
 
-    def execute(self, value, *, provider=None):
+    def execute(self, value, *, provider=None, worker_id=None):
         """Run the next admitted Run once through its real durable identity.
 
         A Task-admitted run is advanced by the resident Task engine with the
@@ -595,7 +596,7 @@ class RunOnceApiTests(unittest.TestCase):
         provider_registry = MetadataProviderRegistry((provider,))
         scheduling = TaskSchedulingService(value.repository, capacity=100)
         value.scheduling = scheduling
-        worker_id = f"run-once-test-{len(value.repository.list_tasks())}"
+        worker_id = worker_id or f"run-once-test-{len(value.repository.list_tasks())}"
         value.repository.register_worker(
             worker_id,
             worker_id,
@@ -687,6 +688,185 @@ class RunOnceApiTests(unittest.TestCase):
         if task is None:
             return None
         return _task_run_view(task, captured)
+
+    def test_move_result_write_failure_keeps_the_effect_across_worker_restart(self):
+        source = self.media("Movies/One.2001.mkv")
+        with self.journey() as value:
+            status, admitted = self.admit(value)
+            self.assertEqual(202, status, admitted)
+            task_id = admitted["taskId"]
+            self._reject_result_insert(value)
+            task = self.execute(value)
+            self.assertEqual("completed", task.status.value)
+            (item,) = value.repository.list_items(task_id)
+            self.assertEqual("technical_stop", item.stage)
+            self.assertFalse(source.exists())
+            self.assertIsNotNone(item.destination_path)
+            self.assertTrue((self.target_root / item.destination_path).is_file())
+            self.assertEqual((), value.repository.list_results(task_id))
+            self.assertEqual(0, value.repository.count_scheduled_capacity_use())
+
+            evidence = self._read_result_publication_failure(value, task_id, item.item_id)
+            self.assertEqual(item.destination_path, evidence["item"]["destination_path"])
+            self.assertEqual("verified_complete", evidence["checkpoint"]["effects"]["certainty"])
+            self.assertIn("MOVE", evidence["checkpoint"]["effects"]["completed_operations"])
+            self.assertTrue(evidence["item"]["failure"]["resultPublication"]["primaryCompleted"])
+
+            self._restart_without_replaying(value, item)
+
+    def test_unproved_move_with_result_write_failure_is_not_zero_effect(self):
+        source = self.media("Movies/One.2001.mkv")
+        with self.journey() as value:
+            status, admitted = self.admit(value)
+            self.assertEqual(202, status, admitted)
+            self._reject_result_insert(value)
+            write = value.target.write
+
+            def lost_write_reply(path, data, *, overwrite=False):
+                write(path, data, overwrite=overwrite)
+                raise ValueError("fixture: response lost after writing the target")
+
+            with patch.object(value.target, "write", side_effect=lost_write_reply):
+                task = self.execute(value)
+            self.assertEqual("completed", task.status.value)
+            (item,) = value.repository.list_items(admitted["taskId"])
+            self.assertTrue(source.exists())
+            self.assertTrue((self.target_root / item.destination_path).is_file())
+            evidence = self._read_result_publication_failure(value, task.task_id, item.item_id)
+            self.assertEqual("attempted_unverified", evidence["checkpoint"]["effects"]["certainty"])
+            self.assertNotIn("MOVE", evidence["checkpoint"]["effects"]["completed_operations"])
+            self.assertFalse(evidence["item"]["failure"]["resultPublication"]["primaryCompleted"])
+            self._restart_without_replaying(value, item)
+
+    def test_executor_proof_of_no_effect_survives_a_failed_result_write(self):
+        from mediaflow.application.organizer import OrganizerExecutor
+
+        source = self.media("Movies/One.2001.mkv")
+
+        class SourceReadRefused(OrganizerExecutor):
+            def execute(self, plan, storages, **kwargs):
+                with patch.object(
+                    storages[plan.source_storage_id],
+                    "exists",
+                    side_effect=StorageError(
+                        StorageErrorCode.PERMISSION_DENIED, "exists", plan.source, "fixture"
+                    ),
+                ):
+                    return super().execute(plan, storages, **kwargs)
+
+        with self.journey() as value:
+            status, admitted = self.admit(value)
+            self.assertEqual(202, status, admitted)
+            self._reject_result_insert(value)
+            with patch(
+                "mediaflow.application.automation_definition_execution.OrganizerExecutor",
+                SourceReadRefused,
+            ):
+                task = self.execute(value)
+            self.assertEqual("completed", task.status.value)
+            (item,) = value.repository.list_items(task.task_id)
+            evidence = self._read_result_publication_failure(value, task.task_id, item.item_id)
+            self.assertEqual("none", evidence["checkpoint"]["effects"]["certainty"])
+            self.assertTrue(source.exists())
+            self.assertEqual([], value.source.mutations + value.target.mutations)
+
+    def test_lost_result_write_acknowledgement_does_not_replace_the_committed_move(self):
+        source = self.media("Movies/One.2001.mkv")
+        sibling = self.media("Movies/Two.2002.mkv")
+        with self.journey() as value:
+            status, admitted = self.admit(value)
+            self.assertEqual(202, status, admitted)
+            publish = value.repository.publish_scheduled_item_outcome
+
+            def publish_then_raise(*args, **kwargs):
+                self.assertTrue(publish(*args, **kwargs))
+                raise OSError("fixture: writer returned after committing")
+
+            with patch.object(
+                value.repository, "publish_scheduled_item_outcome", side_effect=publish_then_raise
+            ) as writer:
+                task = self.execute(value)
+            self.assertEqual("completed", task.status.value)
+            self.assertEqual(2, writer.call_count)
+            self.assertFalse(source.exists())
+            self.assertFalse(sibling.exists())
+            results = value.repository.list_results(admitted["taskId"])
+            self.assertEqual(2, len(results))
+            for result in results:
+                self.assertEqual("verified_complete", result.effect_certainty)
+                self.assertEqual("success", result.status)
+                self.assertIn("MOVE", result.completed_operations)
+                self.assertTrue((self.target_root / result.destination_path).is_file())
+
+    def test_cancel_accepted_before_failed_publication_keeps_the_move(self):
+        from mediaflow.domain.task_scheduling import TaskControl
+
+        source = self.media("Movies/One.2001.mkv")
+        sibling = self.media("Movies/Two.2002.mkv")
+        with self.journey() as value:
+            status, admitted = self.admit(value)
+            self.assertEqual(202, status, admitted)
+            task_id = admitted["taskId"]
+            self._reject_result_insert(value)
+            publish = value.repository.publish_scheduled_item_outcome
+
+            def cancel_then_publish(*args, **kwargs):
+                value.scheduling.request_control(task_id, TaskControl.CANCEL, now=value.clock.now)
+                return publish(*args, **kwargs)
+
+            with patch.object(
+                value.repository, "publish_scheduled_item_outcome", side_effect=cancel_then_publish
+            ) as writer:
+                task = self.execute(value)
+            writer.assert_called_once()
+            self.assertEqual("cancelled", task.status.value)
+            self.assertFalse(source.exists())
+            self.assertTrue(sibling.exists())
+            items = {item.source_path: item for item in value.repository.list_items(task_id)}
+            self.assertEqual("cancelled", items["Movies/Two.2002.mkv"].status.value)
+            self.assertEqual((), value.repository.list_results(task_id))
+            item = items["Movies/One.2001.mkv"]
+            evidence = self._read_result_publication_failure(value, task_id, item.item_id)
+            self.assertTrue(evidence["item"]["failure"]["resultPublication"]["primaryCompleted"])
+            self.assertEqual(0, value.repository.count_scheduled_capacity_use())
+
+    def _restart_without_replaying(self, value, item):
+        mutations = tuple(value.source.mutations + value.target.mutations)
+        value.repository.close()
+        with SQLiteTaskRepository(self.root / "runtime.sqlite3") as reopened:
+            resumed = SimpleNamespace(**{**vars(value), "repository": reopened})
+            self.assertIsNone(self.execute(resumed, worker_id="run-once-restarted"))
+            self.assertEqual(item, reopened.get_item(item.item_id))
+            self.assertEqual((), reopened.list_results(item.task_id))
+        self.assertEqual(mutations, tuple(value.source.mutations + value.target.mutations))
+
+    @staticmethod
+    def _reject_result_insert(value):
+        # Fail inside the real Result transaction, not before the executor.
+        value.repository._connection.execute(
+            """CREATE TEMP TRIGGER fixture_reject_result BEFORE INSERT ON task_results
+            BEGIN SELECT RAISE(ABORT, 'token=fixture-private'); END"""
+        )
+
+    def _read_result_publication_failure(self, value, task_id, item_id):
+        status, page = self.request(value, "GET", f"/api/operations/runs/{task_id}/items")
+        self.assertEqual(200, status, page)
+        row = next(row for row in page["items"] if row["item_id"] == item_id)
+        self.assertTrue(row["missing_result"])
+        status, evidence = self.request(
+            value, "GET", f"/api/operations/runs/{task_id}/items/{item_id}"
+        )
+        self.assertEqual(200, status, evidence)
+        self.assertEqual([], evidence["results"])
+        self.assertEqual("unsafe", evidence["checkpoint"]["retry_safety"])
+        failure = evidence["item"]["failure"]
+        self.assertEqual("result_persistence", failure["category"])
+        self.assertFalse(failure["retrySafe"])
+        self.assertEqual(
+            f"SQLITE_{sqlite3.SQLITE_CONSTRAINT_TRIGGER}", failure["resultPublication"]["code"]
+        )
+        self.assertNotIn("fixture-private", json.dumps(evidence))
+        return evidence
 
     def test_openlist_lost_rename_continues_independent_automation_siblings(self):
         """An automatic batch settles the failed file and still moves siblings.
@@ -1707,6 +1887,392 @@ class RunOnceApiTests(unittest.TestCase):
             )
             self.assertEqual(404, status)
             self.assertEqual((), value.repository.list_tasks())
+            self.assertEqual([], value.source.mutations)
+
+    @contextmanager
+    def _openlist_batch(self, entries, *, limit, page_size=2, scheduled=False, configure=None):
+        def same_storage(document):
+            for library in document["mediaLibraries"]:
+                library["storageId"] = "source"
+            if configure is not None:
+                configure(document)
+
+        definitions = None
+        if scheduled:
+            definitions = [
+                {
+                    "id": "nightly",
+                    "name": "Nightly",
+                    "resourceLibraryId": "library",
+                    "mode": "automatic-organization",
+                    "intervalSeconds": 3600,
+                    "enabled": True,
+                }
+            ]
+        server = _OpenListHttpServer(
+            {
+                "/Downloads": (True, b""),
+                "/Downloads/Source": (True, b""),
+                **{f"/Downloads/Source/{path}": value for path, value in entries.items()},
+            },
+            get_mode="ok",
+        ).start()
+        try:
+            with (
+                tempfile.TemporaryDirectory(dir=self.root) as isolated,
+                patch.object(self, "root", Path(isolated)),
+                patch.object(self, "change_document", same_storage, create=True),
+                self.journey(
+                    storage_path="Source", maximum_files_per_run=limit, definitions=definitions
+                ) as value,
+            ):
+                storage = OpenListStorage(
+                    OpenListStorageConfig(
+                        "source",
+                        "OpenList fixture",
+                        server.base_url,
+                        "synthetic",
+                        root_path="/Downloads",
+                        page_size=page_size,
+                        max_retries=0,
+                    ),
+                    sleep=lambda _: None,
+                )
+                value.source = value.target = _RecordingStorage(storage)
+                value.discovery_pages = []
+                list_page = value.source.list_page
+
+                def record_page(*args, **kwargs):
+                    first = len(server.calls)
+                    try:
+                        return list_page(*args, **kwargs)
+                    finally:
+                        value.discovery_pages.extend(self._listed_pages(server, first))
+
+                try:
+                    with patch.object(value.source, "list_page", side_effect=record_page):
+                        yield value, server
+                finally:
+                    storage.close()
+        finally:
+            server.shutdown()
+            server._thread.join(5)
+            server.close()
+
+    @staticmethod
+    def _listed_pages(server, offset=0):
+        return [
+            (body["path"], body["page"])
+            for _, endpoint, body in server.calls[offset:]
+            if endpoint == "/api/fs/list"
+        ]
+
+    def test_openlist_automation_quota_stops_traversal_at_five_in_both_entrances(self):
+        from mediaflow.application.strategy_test import SyntheticMetadataProvider
+        from mediaflow.domain.metadata import MediaCandidate, MediaType
+
+        titles = ("Alpha", "Bravo", "Charlie", "Delta", "Echo")
+        candidates = [
+            MediaCandidate("tmdb", str(index), MediaType.MOVIE, title, year=2001)
+            for index, title in enumerate(titles, start=101)
+        ]
+        for scheduled in (False, True):
+            for skipped in (False, True):
+                with (
+                    self.subTest(scheduled=scheduled, skipped=skipped),
+                    self._openlist_batch(
+                        {
+                            "A": (True, b""),
+                            "B": (True, b""),
+                            "Z": (True, b""),
+                            **{
+                                f"{'B' if skipped and index >= 3 else 'A'}/{title}.2001.mkv": (
+                                    False,
+                                    b"x",
+                                )
+                                for index, title in enumerate(titles)
+                            },
+                            "Z/Never.2001.mkv": (False, b"x"),
+                            **({"A/Aardvark.2001.mkv": (False, b"x")} if skipped else {}),
+                        },
+                        limit=5,
+                        scheduled=scheduled,
+                        configure=lambda document: document["resourceLibraries"][0].update(
+                            stability={"minimumAgeSeconds": 60}
+                        ),
+                    ) as (value, server),
+                ):
+                    if skipped:
+                        server.modified["/Downloads/Source/A/Aardvark.2001.mkv"] = (
+                            datetime.now(UTC) + timedelta(minutes=5)
+                        ).isoformat()
+                    if scheduled:
+                        (occurrence,) = self.scheduled(value).tick(self.clock.now)
+                        task_id = occurrence.task_id
+                    else:
+                        status, run = self.admit(value, request_id=f"quota-{skipped}")
+                        self.assertEqual(202, status, run)
+                        task_id = run["taskId"]
+                    result = self.execute(
+                        value, provider=SyntheticMetadataProvider(tuple(candidates))
+                    )
+                    self.assertEqual(task_id, result.task_id)
+                    self.assertEqual("completed", result.status.value, result.error)
+                    self.assertEqual(
+                        5,
+                        sum(
+                            item.status == "success"
+                            for item in value.repository.list_results(task_id)
+                        ),
+                    )
+                    self.assertEqual(
+                        [("Source", 1), ("Source", 2)]
+                        + [("Source/A", n) for n in range(1, 3 if skipped else 4)]
+                        + ([("Source/B", 1)] if skipped else []),
+                        [
+                            (path.removeprefix("/Downloads/"), page)
+                            for path, page in value.discovery_pages
+                        ],
+                    )
+                    self.assertNotIn(("/Downloads/Source/Z", 1), self._listed_pages(server))
+                    self.assertIn("/Downloads/Source/Z/Never.2001.mkv", server.entries)
+                    if skipped:
+                        self.assertIn("/Downloads/Source/A/Aardvark.2001.mkv", server.entries)
+                        self.assertEqual(6, value.repository.get_task(task_id).completed_items)
+
+    def test_openlist_batch_reuses_complete_nfo_and_subtitle_lists_by_stage(self):
+        from mediaflow.application.attachments import AttachmentDiscovery
+        from mediaflow.application.media_organizer import MediaOrganizerService
+        from mediaflow.application.nfo_parser import StorageNfoEnricher
+        from mediaflow.application.strategy_test import SyntheticMetadataProvider
+        from mediaflow.domain.metadata import MediaCandidate, MediaType
+
+        def use_tv(document):
+            movie, tv, *_ = document["recognitionConfigurations"]
+            movie["matches"], tv["matches"] = [], movie["matches"]
+            document["organizePolicies"][1]["attachments"]["enabled"] = True
+
+        path = "/Downloads/Source/Show"
+        with self._openlist_batch(
+            {
+                "Show": (True, b""),
+                "Show/Show.S01E01.mkv": (False, b"first"),
+                "Show/Show.S01E01.nfo": (
+                    False,
+                    b"<episodedetails><showtitle>Show</showtitle>"
+                    b"<season>1</season><episode>1</episode></episodedetails>",
+                ),
+                "Show/Show.S01E01.zh.srt": (False, b"subtitle"),
+                "Show/Show.S01E02.mkv": (False, b"second"),
+                "Show/Show.S01E02.en.srt": (False, b"other subtitle"),
+                "Show/Show.S01E03.mkv": (False, b"no subtitle or NFO"),
+                "Show/poster.jpg": (False, b"artwork"),
+                "Z": (True, b""),
+            },
+            limit=3,
+            page_size=2,
+            configure=use_tv,
+        ) as (value, server):
+            enrich = StorageNfoEnricher.enrich
+            discover = AttachmentDiscovery.discover
+            verified_source = MediaOrganizerService._verified_source
+            observed = {"recognition": [], "attachments": [], "live_source": []}
+
+            def instrument(stage, invoke):
+                def call(*args, **kwargs):
+                    first = len(server.calls)
+                    result = invoke(*args, **kwargs)
+                    observed[stage].append((self._listed_pages(server, first), result))
+                    return result
+
+                return call
+
+            status, run = self.admit(value)
+            self.assertEqual(202, status, run)
+            with (
+                patch.object(StorageNfoEnricher, "enrich", instrument("recognition", enrich)),
+                patch.object(AttachmentDiscovery, "discover", instrument("attachments", discover)),
+                patch.object(
+                    MediaOrganizerService,
+                    "_verified_source",
+                    instrument("live_source", verified_source),
+                ),
+            ):
+                result = self.execute(
+                    value,
+                    provider=SyntheticMetadataProvider(
+                        (MediaCandidate("tmdb", "101", MediaType.TV, "Show"),), (1, 2, 3)
+                    ),
+                )
+            self.assertEqual("completed", result.status.value, result.error)
+            self.assertEqual(
+                [(path, page) for page in (1, 2, 3, 4)],
+                [(parent, page) for parent, page in value.discovery_pages if parent == path],
+            )
+            for stage in ("recognition", "attachments"):
+                self.assertEqual([[], [], []], [lists for lists, _ in observed[stage]])
+            self.assertTrue(
+                any(
+                    evidence.field == "title_candidate" and evidence.source.value == "nfo"
+                    for evidence in observed["recognition"][0][1].evidence
+                )
+            )
+            outcomes = value.repository.list_results(run["taskId"])
+            self.assertEqual(["success"] * 3, [outcome.status for outcome in outcomes])
+            attachments = [effect for outcome in outcomes for effect in outcome.attachment_results]
+            self.assertEqual(2, sum(effect["type"] == "subtitle" for effect in attachments))
+            self.assertEqual(1, sum(effect["type"] == "poster" for effect in attachments))
+            self.assertTrue(all(effect["status"] == "success" for effect in attachments))
+            # OpenList's real stat uses fresh list requests. Count them apart
+            # from discovery, recognition and attachment planning.
+            live_reads = [calls for calls, _ in observed["live_source"]]
+            self.assertEqual(6, len(live_reads))
+            self.assertTrue(
+                all(calls and all(parent == path for parent, _ in calls) for calls in live_reads)
+            )
+
+    def test_openlist_partial_parent_failure_keeps_affected_item_without_relisting_siblings(self):
+        from mediaflow.domain.failure import decode_failure_explanation
+
+        for failure, code in (("business_403", "permission_denied"), ("empty_total_9", "io_error")):
+            with (
+                self.subTest(failure=failure),
+                self._openlist_batch(
+                    {
+                        "A": (True, b""),
+                        "A/One.2001.mkv": (False, b"one"),
+                        "B": (True, b""),
+                        "B/Two.2002.mkv": (False, b"two"),
+                        "B/Two.2002.zh.srt": (False, b"subtitle"),
+                        "Z": (True, b""),
+                        "Z/Never.2001.mkv": (False, b"later"),
+                    },
+                    limit=2,
+                    page_size=1,
+                ) as (value, server),
+            ):
+                server.list_failures["/Downloads/Source/B", 2] = failure
+                status, run = self.admit(value, request_id=f"partial-{failure}")
+                self.assertEqual(202, status, run)
+                result = self.execute(value)
+                self.assertEqual("completed", result.status.value)
+                items = {
+                    item.source_path: item for item in value.repository.list_items(run["taskId"])
+                }
+                self.assertEqual("success", items["Source/A/One.2001.mkv"].status.value)
+                refusal = items["Source/B/Two.2002.mkv"]
+                self.assertEqual("failed", refusal.status.value)
+                evidence = decode_failure_explanation(refusal.error)
+                self.assertEqual("none", evidence.side_effects)
+                self.assertIn(f"list_page 'Source/B': {code}", evidence.message)
+                self.assertNotIn("/Downloads", evidence.message)
+                self.assertIn("/Downloads/Source/B/Two.2002.mkv", server.entries)
+                self.assertIn("/Downloads/Source/B/Two.2002.zh.srt", server.entries)
+                self.assertNotIn(("/Downloads/Source/Z", 1), self._listed_pages(server))
+
+    def test_openlist_unreadable_root_cannot_be_reported_as_no_work(self):
+        from mediaflow.domain.failure import decode_failure_explanation
+
+        with self._openlist_batch({"One.2001.mkv": (False, b"one")}, limit=1) as (value, server):
+            server.list_failures["/Downloads/Source", 1] = "business_403"
+            status, run = self.admit(value)
+            self.assertEqual(202, status, run)
+            result = self.execute(value)
+            self.assertEqual("failed", result.status.value, result.error)
+            task = value.repository.get_task(run["taskId"])
+            evidence = decode_failure_explanation(task.error)
+            self.assertEqual("scope_unreadable", evidence.category)
+            self.assertEqual("list_page 'Source': permission_denied", evidence.durable_state)
+            self.assertEqual([], value.source.mutations)
+
+    def test_openlist_batch_revalidates_replaced_primary_and_keeps_target_conflict(self):
+        from mediaflow.application.strategy_test import SyntheticMetadataProvider
+        from mediaflow.domain.metadata import MediaCandidate, MediaType
+
+        with self._openlist_batch(
+            {"One.2001.mkv": (False, b"one"), "Two.2002.mkv": (False, b"two")},
+            limit=2,
+        ) as (value, server):
+            base = "/Downloads/Organized/Movies/Movies/其他电影"
+            occupied = f"{base}/Two (2002) [tmdbid-2]/Two (2002).mkv"
+            for directory in (*Path(base).parents, Path(base), Path(occupied).parent):
+                server.entries[str(directory)] = (True, b"")
+            server.entries[occupied] = (False, b"leave untouched")
+
+            class ReplaceDuringRecognition(SyntheticMetadataProvider):
+                def search_movie(self, query, policy=None, **kwargs):
+                    server.entries["/Downloads/Source/One.2001.mkv"] = (False, b"replacement")
+                    return super().search_movie(query, policy, **kwargs)
+
+            status, run = self.admit(value)
+            self.assertEqual(202, status, run)
+            result = self.execute(
+                value,
+                provider=ReplaceDuringRecognition(
+                    (
+                        MediaCandidate("tmdb", "1", MediaType.MOVIE, "One", year=2001),
+                        MediaCandidate("tmdb", "2", MediaType.MOVIE, "Two", year=2002),
+                    )
+                ),
+            )
+            outcomes = {
+                entry.source_path: entry for entry in value.repository.list_results(run["taskId"])
+            }
+            self.assertEqual("running", result.status.value)
+            items = {item.source_path: item for item in value.repository.list_items(run["taskId"])}
+            self.assertEqual("waiting_confirm", items["Source/Two.2002.mkv"].status.value)
+            self.assertEqual("source_changed", outcomes["Source/One.2001.mkv"].retry_category)
+            self.assertEqual([], value.source.mutations)
+            self.assertEqual((False, b"leave untouched"), server.entries[occupied])
+            self.assertIn("/Downloads/Source/Two.2002.mkv", server.entries)
+
+    def test_openlist_replacement_before_admission_does_not_report_a_filled_limit(self):
+        with self._openlist_batch({"One.2001.mkv": (False, b"one")}, limit=1, scheduled=True) as (
+            value,
+            server,
+        ):
+            (occurrence,) = self.scheduled(value).tick(self.clock.now)
+            stat = value.source.stat
+
+            def replace_before_stat(path):
+                if path == "Source/One.2001.mkv":
+                    server.entries["/Downloads/Source/One.2001.mkv"] = (False, b"replacement")
+                return stat(path)
+
+            with patch.object(value.source, "stat", side_effect=replace_before_stat):
+                result = self.execute(value)
+            self.assertEqual("completed", result.status.value)
+            (refused,) = value.repository.list_results(occurrence.task_id)
+            self.assertEqual("source_changed", refused.retry_category)
+            self.assertEqual([], value.source.mutations)
+            status, page = self.request(
+                value, "GET", "/api/operations/automation/task-definitions/nightly/occurrences"
+            )
+            self.assertEqual(200, status, page)
+            (record,) = page["items"]
+            self.assertFalse(record["outcomeSummary"]["bound"]["reached"])
+            self.assertIsNone(record["outcomeSummary"]["scopeExhausted"])
+
+    def test_openlist_episode_number_without_identity_enters_correction_without_provider(self):
+        from mediaflow.application.strategy_test import SyntheticMetadataProvider
+
+        def use_tv(document):
+            movie, tv, *_ = document["recognitionConfigurations"]
+            movie["matches"], tv["matches"] = [], movie["matches"]
+
+        with self._openlist_batch({"S01E02.mkv": (False, b"x")}, limit=1, configure=use_tv) as (
+            value,
+            server,
+        ):
+            status, run = self.admit(value)
+            self.assertEqual(202, status, run)
+            provider = SyntheticMetadataProvider(())
+            result = self.execute(value, provider=provider)
+            self.assertEqual("running", result.status.value)
+            (item,) = value.repository.list_items(run["taskId"])
+            self.assertEqual("waiting_metadata_correction", item.status.value)
+            self.assertEqual(0, provider.calls)
+            self.assertEqual([("/Downloads/Source", 1)], value.discovery_pages)
             self.assertEqual([], value.source.mutations)
 
     def _assert_failed_history_does_not_fill_batch(self, *, scheduled: bool) -> None:

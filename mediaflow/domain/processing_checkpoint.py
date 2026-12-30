@@ -90,6 +90,7 @@ class ErrorCategory(StrEnum):
     NAMING_FAILURE = "naming_failure"
     CLASSIFICATION_FAILURE = "classification_failure"
     WORKFLOW_FAILURE = "workflow_failure"
+    RESULT_PERSISTENCE = "result_persistence"
     UNATTENDED_AUTHORITY = "unattended_authority"
     UNKNOWN = "unknown"
 

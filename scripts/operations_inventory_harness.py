@@ -111,6 +111,7 @@ import threading
 import time
 import urllib.parse
 from collections.abc import Callable
+from contextlib import nullcontext
 from datetime import UTC, datetime, timedelta
 from datetime import time as datetime_time
 from pathlib import Path
@@ -3343,6 +3344,35 @@ def run_automation_run_once_worker(
     task = state.repository.get_task(discovery_id)
     scheduling = state.repository.get_task_scheduling(discovery_id)
     if task is not None and scheduling is not None:
+        if failure_fixture in {"result-write", "result-write-unverified"}:
+            # Fail inside the real item Result transaction after the Move.
+            write = LocalStorage.write
+
+            def lost_target_reply(storage, path, data, *, overwrite=False):
+                write(storage, path, data, overwrite=overwrite)
+                if storage.storage_id == "media-target" and path.endswith("Two (2002).mkv"):
+                    raise ValueError("fixture: lost target write reply")
+
+            storage_fault = (
+                patch.object(LocalStorage, "write", lost_target_reply)
+                if failure_fixture == "result-write-unverified"
+                else nullcontext()
+            )
+            connection = state.repository._connection
+            connection.execute(
+                """CREATE TEMP TRIGGER fixture_reject_result BEFORE INSERT ON task_results
+                WHEN NEW.source_path LIKE '%Two.2002.mkv'
+                BEGIN SELECT RAISE(ABORT, 'token=fixture-private'); END"""
+            )
+            try:
+                with storage_fault:
+                    advanced = _run_manual_task_once(state, task_id=task.task_id)
+            finally:
+                connection.execute("DROP TRIGGER fixture_reject_result")
+            return {
+                "advanced": advanced is not None,
+                "status": state.repository.get_task(task.task_id).status.value,
+            }
         if failure_fixture == "publication":
             original_release = SQLiteTaskRepository.release_scheduled_claim
             injection = {"count": 0}

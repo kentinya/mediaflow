@@ -455,6 +455,12 @@ export function RunItemDiagnostics({
               <dt>失败分类</dt>
               <dd>{failure.category}</dd>
             </div>
+            {failure.resultPublication !== undefined && (
+              <div>
+                <dt>错误码</dt>
+                <dd>{failure.resultPublication.code}</dd>
+              </div>
+            )}
             <div>
               <dt>持久状态</dt>
               <dd>{failure.durableState}</dd>

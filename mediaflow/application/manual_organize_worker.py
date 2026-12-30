@@ -7,6 +7,10 @@ from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from uuid import uuid4
 
+from mediaflow.application.result_publication import (
+    RESULT_PUBLICATION_STAGE,
+    ResultPublicationFailed,
+)
 from mediaflow.domain.manual_execution import (
     ManualExecution,
     ManualExecutionAuthorization,
@@ -40,6 +44,7 @@ from mediaflow.domain.task_persistence import (
     task_item_counts,
     task_work_status,
 )
+from mediaflow.domain.task_scheduling import TaskClaimFenceLost, TaskControlRejected
 
 _MAX_EFFECTS = 256
 
@@ -264,6 +269,7 @@ class ManualOrganizeWorkerMixin:
         execution_id: str,
         *,
         ended_item_id: str,
+        publication: ResultPublicationFailed | None = None,
         cancelled: bool = False,
         now: datetime | None = None,
     ) -> ManualExecutionSettlement | None:
@@ -272,8 +278,8 @@ class ManualOrganizeWorkerMixin:
         The owning pass raised, so every call of this round has returned —
         including the marked attempt's OrganizerExecutor call — while that
         attempt's Result publication failed.  The marked attempt closes as a
-        bounded technical stop: no Result is manufactured, the recorded effect
-        stays unknown and the non-replay evidence is preserved.  A
+        bounded technical stop: no Result is manufactured, known executor
+        effects are kept and unproved effects stay unknown. A
         never-started sibling closes as not executed with zero effect — or, when
         the operator's cancel was accepted, as cancelled by that accepted
         control.  A terminal execution is returned unchanged; ``None`` means
@@ -295,20 +301,40 @@ class ManualOrganizeWorkerMixin:
             if item.status is ManualExecutionItemStatus.RUNNING:
                 if item.task_item_id != ended_item_id:
                     return None
+                evidence = publication.evidence if publication is not None else None
+                result = publication.result if publication is not None else None
                 changed.append(
                     replace(
                         item,
-                        status=ManualExecutionItemStatus.FAILED,
-                        stage="uncertain_effects",
-                        effect_certainty=ExecutionEffectCertainty.UNKNOWN.value,
+                        status=(
+                            ManualExecutionItemStatus.PARTIAL
+                            if evidence is not None and evidence.primary_completed
+                            else ManualExecutionItemStatus.FAILED
+                        ),
+                        stage=RESULT_PUBLICATION_STAGE
+                        if evidence is not None
+                        else "uncertain_effects",
+                        effect_certainty=(
+                            evidence.effect_certainty
+                            if evidence is not None
+                            else ExecutionEffectCertainty.UNKNOWN.value
+                        ),
+                        completed_operations=(
+                            result.completed_operations
+                            if result is not None
+                            else item.completed_operations
+                        ),
                         uncertain_effects=tuple(
-                            dict.fromkeys((*item.uncertain_effects, "result_persistence"))
+                            dict.fromkeys(
+                                (*item.uncertain_effects, *result.uncertain_effects)
+                                if result is not None
+                                else (*item.uncertain_effects, RESULT_PUBLICATION_STAGE)
+                            )
                         ),
-                        error=TECHNICAL_STOP_ITEM_ERROR,
-                        next_action=(
-                            "inspect the recorded completed steps and the actual Storage state; "
-                            "the unknown effect is never replayed automatically"
-                        ),
+                        error=str(publication)
+                        if publication is not None
+                        else TECHNICAL_STOP_ITEM_ERROR,
+                        next_action="inspect the recorded effects; do not replay this attempt",
                         updated_at=current,
                     )
                 )
@@ -370,7 +396,7 @@ class ManualOrganizeWorkerMixin:
             **self._aggregate_execution(closed),
             error=(
                 "the organizing pass ended before its durable outcomes were published; "
-                "inspect the unknown effect and continue the remaining sources on the same Task"
+                "inspect the recorded effects; never replay the ended attempt"
             ),
             updated_at=current,
         )
@@ -753,16 +779,23 @@ class ManualOrganizeWorkerMixin:
                 effect_certainty=ExecutionEffectCertainty.NONE,
             )
         )
-        return self._publish_item_outcome(
-            execution,
-            item,
-            plan,
-            result,
-            locks,
-            task_item=running_task_item,
-            storages=storages,
-            task_context=task_context,
-        )
+        try:
+            return self._publish_item_outcome(
+                execution,
+                item,
+                plan,
+                result,
+                locks,
+                task_item=running_task_item,
+                storages=storages,
+                task_context=task_context,
+            )
+        except (TaskClaimFenceLost, TaskControlRejected):
+            raise
+        except Exception as error:
+            if task_context is not None:
+                raise ResultPublicationFailed(running_task_item, plan, result, error) from error
+            raise
 
     def _publish_item_outcome(
         self,
@@ -862,12 +895,19 @@ class ManualOrganizeWorkerMixin:
                 tuple(locks),
                 task_fence=task_fence,
             )
+        except (TaskClaimFenceLost, TaskControlRejected):
+            raise
         except Exception:
             if task_context is not None:
-                # A kernel-managed Task keeps its in-flight mutation boundary
-                # unchanged on a failed publication.  The legacy reconciliation
-                # writer must not rewrite that Task or its items; the engine
-                # leaves the uncertain effect for the documented inspection path.
+                # The transaction publishes the exact Result link with the
+                # execution item. Read it back if the acknowledgement was lost.
+                loaded = self._repository.get_manual_execution(execution.execution_id)
+                if loaded is not None and any(
+                    stored.execution_item_id == terminal_item.execution_item_id
+                    and stored.result_id == result_record.result_id
+                    for stored in loaded.items
+                ):
+                    return loaded
                 raise
             recovery_execution = replace(
                 execution,

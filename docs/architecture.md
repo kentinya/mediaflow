@@ -359,6 +359,10 @@ Task flow and individual file, attachment and operation outcomes are separate. C
 not prove successful effects. Verified file effects do not override a failed flow. Each item's
 checkpoint retains stage, source and plan context, pin, known effects, certainty, failure category
 and next action. Logs supplement durable Task/Result evidence; they do not replace it.
+If the organizing Result write fails after the executor returns, the still-owning Worker may
+settle the exact attempt without a formal Result. The fenced item retains the planned target,
+known primary effects and a bounded publication diagnostic. An unproved effect stays unknown.
+This record is read-only and cannot authorize replay after a restart.
 
 The Worker claims work with a lease and fencing token. A stale owner cannot settle a newer claim.
 Workers revalidate the reviewed source and scope before mutation. Successful siblings remain
@@ -443,8 +447,13 @@ The Scheduler admits due definitions using the published schedule, current autho
 immutable snapshot. Run once is an explicit independent admission and does not alter the schedule.
 Both paths use the resident Worker, shared discovery/analysis, production planning and Organizer
 execution. Files, Run once and due runs pin the same system setting for the maximum primary files
-per run. Excess eligible files stay at the source. Files still requires explicit confirmation of
-its bounded plan. Files and Automation share the same queue capacity authority. A due occurrence or Run once
+per run. Under V2-AUTO-011, the Worker walks source directory pages only until enough stable
+sources pass the live version check and atomic ownership/history admission. It completes only
+selected parents and reuses their in-run listings for NFO and attachments, never as a replacement
+for live pre-mutation checks. Failed listing completion blocks those items; an unreadable root or
+failed candidate traversal blocks the run before effects. Quota stop is distinct from failure or
+scope exhaustion. Files retains complete bounded discovery and explicit confirmation of its plan.
+Files and Automation share the same queue capacity authority. A due occurrence or Run once
 counts once as an original execution; preparation and rejected admission do not count. Schedule
 removal or disable withdraws future intent without rewriting admitted work. Unchanged schedules keep
 their existing authorization across unrelated publication.

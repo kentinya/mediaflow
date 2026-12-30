@@ -11,6 +11,7 @@ export default defineConfig({
     "**/explore.python.spec.ts",
     "**/web-assets.python.spec.ts",
     "**/task-flow.python.spec.ts",
+    "**/result-publication.python.spec.ts",
     "**/action-readability.python.spec.ts",
     "**/automation-lifecycle.python.spec.ts",
     "**/automation-create-dialog.python.spec.ts",

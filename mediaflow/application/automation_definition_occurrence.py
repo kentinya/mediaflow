@@ -304,7 +304,7 @@ class AutomationDefinitionOccurrenceService:
         if reached:
             statement = (
                 f"Run stopped at the configured item bound of {item_limit}; "
-                "additional in-scope items were not selected."
+                "this does not establish that the entire source scope was read."
             )
         elif item_limit:
             statement = f"Run did not reach the configured item bound of {item_limit}."

@@ -316,7 +316,7 @@ class OpenListStorage:
                 raise OpenListClientError(OpenListClientErrorKind.INVALID_RESPONSE)
             entries = tuple(self._domain_entry(logical, item) for item in response.entries)
             has_next = page * provider_limit < response.total and bool(entries)
-            return StoragePage(entries, f"page:{page + 1}" if has_next else None)
+            return StoragePage(entries, f"page:{page + 1}" if has_next else None, response.total)
 
         return self._execute("list_page", path, operation, retry=True)
 

@@ -239,18 +239,6 @@ export interface RunSummary {
    * an empty list.
    */
   readonly manualOrganizeSubmissions: readonly RunManualOrganizeSubmission[];
-  /**
-   * Whether this run's *current* overall state is Completed because an exact
-   * persisted recovery really finished every necessary item, and the flow
-   * itself really completed.
-   *
-   * A48-01: the durable Task flow status is the authority.  The facet only
-   * lets the UI say "已完成（恢复成功）" for a run that is durably completed;
-   * a failed/cancelled/running run never displays as completed whatever its
-   * file effects prove, and a contradictory recovery claim beside a
-   * non-completed status is refused here instead of being rendered.
-   */
-  readonly recoveredCompletion: boolean;
 }
 
 /**
@@ -610,14 +598,6 @@ export function normalizeRunSummary(payload: unknown): RunSummary {
     filesPreparation,
     filesPreparationPrimaryLimit,
     manualOrganizeSubmissions,
-    recoveredCompletion:
-      // A48-01: the durable flow status is authoritative in the browser too.
-      // A recovery facet beside a failed/cancelled/running status is a
-      // contradiction; the decoder refuses it instead of deriving success.
-      status === "completed" &&
-      (source["recovered_completion"] === undefined
-        ? false
-        : flag(source, "recovered_completion")),
   };
 }
 

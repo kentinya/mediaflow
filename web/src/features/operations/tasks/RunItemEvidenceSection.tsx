@@ -257,6 +257,7 @@ export function RunItemEvidenceSection({
                   : null
               : null;
           const failure = decisionSettlement === null ? item.failure : null;
+          const publication = failure?.resultPublication;
           const missingEpisodeFields =
             failure?.category === "missing_episode_fields";
           const failureReason =
@@ -303,7 +304,9 @@ export function RunItemEvidenceSection({
                         >
                           {missingEpisodeFields
                             ? "未生成可执行方案"
-                            : (fileResult ?? outcome.text)}
+                            : publication !== undefined
+                              ? "整理结果写入失败"
+                              : (fileResult ?? outcome.text)}
                         </span>
                         {checkpoint.confirmationExpired && (
                           <p>任务已结束，原计划不可再确认。</p>
@@ -313,6 +316,22 @@ export function RunItemEvidenceSection({
                             <p>{failure.message} 本次未执行文件操作。</p>
                             <p>{failure.nextAction}</p>
                           </>
+                        ) : publication !== undefined ? (
+                          <p>
+                            {publication.primaryCompleted
+                              ? checkpoint.completedOperations.includes("MOVE")
+                                ? "主文件已移动。"
+                                : "主文件操作已确认。"
+                              : ""}
+                            {effectUnconfirmed(certainty)
+                              ? publication.primaryCompleted
+                                ? "其余文件效果待核对。"
+                                : "文件效果待核对。"
+                              : certainty === "none"
+                                ? "未留下文件变更。"
+                                : ""}
+                            请核对来源和目标，不要重跑。
+                          </p>
                         ) : (
                           failureReason !== null && <p>{failureReason}。</p>
                         )}
@@ -381,12 +400,14 @@ export function RunItemEvidenceSection({
                         </dd>
                       </div>
                     )}
-                    {missingResult && !missingEpisodeFields && (
-                      <div>
-                        <dt>最后已知状态</dt>
-                        <dd>{missingResultCopy(active)}</dd>
-                      </div>
-                    )}
+                    {missingResult &&
+                      !missingEpisodeFields &&
+                      publication === undefined && (
+                        <div>
+                          <dt>最后已知状态</dt>
+                          <dd>{missingResultCopy(active)}</dd>
+                        </div>
+                      )}
                   </dl>
                   <RunItemProcessingBasis evidence={evidence.planEvidence} />
                 </>

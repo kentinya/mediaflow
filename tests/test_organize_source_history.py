@@ -1015,15 +1015,27 @@ class RunOnceHistoryExclusionJourneyTests(_SourceHistoryJourneyTests):
             #    before any mutation; both files record failed attempts.
             from mediaflow.application.organizer import OrganizerExecutor
 
-            class _ExplodingExecutor(OrganizerExecutor):
+            class _ReadRefusedExecutor(OrganizerExecutor):
                 def execute(self, plan, storages, **kwargs):
-                    raise RuntimeError("injected executor failure before any mutation")
+                    # Fail a pre-mutation read inside the real executor so it
+                    # returns proof of zero effects, not an ambiguous exception.
+                    with patch.object(
+                        storages[plan.source_storage_id],
+                        "exists",
+                        side_effect=StorageError(
+                            StorageErrorCode.PERMISSION_DENIED,
+                            "exists",
+                            plan.source,
+                            "fixture: source read refused",
+                        ),
+                    ):
+                        return super().execute(plan, storages, **kwargs)
 
             status, run = self.admit_run_once(value, "request-fail")
             self.assertEqual(202, status, run)
             with patch(
                 "mediaflow.application.automation_definition_execution.OrganizerExecutor",
-                _ExplodingExecutor,
+                _ReadRefusedExecutor,
             ):
                 failed = self.execute_run_once(value)
             self.assertEqual("completed", failed.status.value, failed.error)
@@ -1032,6 +1044,14 @@ class RunOnceHistoryExclusionJourneyTests(_SourceHistoryJourneyTests):
                 {TaskItemStatus.FAILED},
                 {item.status for item in failed_items},
                 failed_items,
+            )
+            self.assertEqual(2, len(failed_items))
+            self.assertEqual(
+                ["none", "none"],
+                [
+                    record.effect_certainty
+                    for record in value.repository.list_results(failed.task_id)
+                ],
             )
             failed_metrics = metrics()
             self.assertEqual(1, failed_metrics["currentEvaluated"], failed_metrics)

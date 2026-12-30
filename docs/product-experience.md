@@ -273,9 +273,12 @@ The source scope, saved definition, request, principal and Active binding remain
 scheduled runs use the same per-run file limit as Files manual organizing. The confirmation card
 shows the limit from its observed Active. A run processes up to the limit and leaves the remaining
 files at the source. Files excluded by same-version failed or partial history, or owned by another
-unfinished task, are recorded without using a slot. The automatic Worker requires a readable scope
-before any effects. Stability uses configured age/mtime and real elapsed stable-size observations.
-Unstable siblings remain independent; a necessary wait/re-scan is bounded. Provider, Storage,
+unfinished task, are recorded without using a slot. The Worker stops expanding discovery when the
+batch fills and checks that batch before organizing; the rest of the source has not been scanned.
+Recognition and planning share complete lists of the selected parents. If a selected parent cannot
+be completed, its items stay at source. An unreadable root or a read failure during candidate
+discovery stops the run before effects. Stability uses configured age/mtime and real elapsed
+stable-size observations. Unstable files do not use a slot; a necessary wait/re-scan is bounded. Provider, Storage,
 configuration, queue, capacity and permission refusals retain their actual stage and recovery.
 
 A lost create, edit, copy, removal or Run once reply is checked against the exact original request.

@@ -27,7 +27,7 @@ import re as _re
 import threading
 import uuid
 from collections import deque
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -153,6 +153,13 @@ class DiscoveryObservation:
         )
 
 
+@dataclass(frozen=True)
+class BatchDiscovery:
+    directories: dict[str, tuple[StorageEntry, ...] | ScanError]
+    failure: ScanError | None = None
+    limit_reached: bool = False
+
+
 class ResourceLibraryService:
     def __init__(self, storages: dict[str, Storage]) -> None:
         self._storages = storages
@@ -239,6 +246,84 @@ class StorageScanner:
             )
         finally:
             self._release(resource_library.library_id)
+
+    def scan_batch(
+        self,
+        library: ResourceLibrary,
+        *,
+        pages: Callable[[str], Iterator[tuple[StorageEntry, ...]]],
+        consider: Callable[[DiscoveredFile], bool],
+        limit: int,
+        stopped: Callable[[], bool],
+        previous: Mapping[str, ObservedSource],
+    ) -> BatchDiscovery:
+        """Walk only until enough candidates pass the caller's admission decision.
+
+        Only one directory is in flight. Keep complete lists for admitted
+        parents; at the limit, finish that parent without expanding the walk.
+        """
+        self._acquire(library.library_id)
+        try:
+            return self._scan_batch(library, pages, consider, limit, stopped, previous)
+        finally:
+            self._release(library.library_id)
+
+    def _scan_batch(self, library, pages, consider, limit, stopped, previous) -> BatchDiscovery:
+        storage = self._storages[library.storage_id]
+        root = normalize_resource_root(library.root_path)
+        pending = deque([(root, 0)])
+        directories: dict[str, tuple[StorageEntry, ...] | ScanError] = {}
+        count = 0
+        while pending and not stopped():
+            directory, depth = pending.popleft()
+            entries: list[StorageEntry] = []
+            selected = False
+            try:
+                for page in pages(directory):
+                    if stopped():
+                        return BatchDiscovery(directories)
+                    entries.extend(page)
+                    for entry in page:
+                        if count == limit or stopped():
+                            break
+                        relative = self._relative(entry.path, root)
+                        if entry.entry_type is StorageEntryType.DIRECTORY:
+                            if self._can_descend(library, entry, relative, depth):
+                                pending.append((entry.path, depth + 1))
+                        elif entry.entry_type is StorageEntryType.FILE and consider(
+                            self._observe(
+                                library,
+                                storage,
+                                entry,
+                                relative,
+                                now=self._clock(),
+                                previous=previous.get(entry.path),
+                            )
+                        ):
+                            count += 1
+                            selected = True
+                    if stopped():
+                        return BatchDiscovery(directories)
+            except StorageError as error:
+                failure = self._scan_error(directory, error)
+                if count < limit or directory == root:
+                    return BatchDiscovery(directories, failure)
+                directories[directory] = failure
+            else:
+                if selected:
+                    directories[directory] = tuple(entries)
+            if count == limit:
+                return BatchDiscovery(directories, limit_reached=True)
+        return BatchDiscovery(directories)
+
+    def _can_descend(
+        self, library: ResourceLibrary, entry: StorageEntry, relative: str, depth: int
+    ) -> bool:
+        return (
+            (library.max_depth is None or depth < library.max_depth)
+            and not self._excluded(library.exclude_rules, relative, entry.name, "", True)
+            and self._directory_may_match(library.include_rules, relative)
+        )
 
     def observe_file(
         self,
@@ -467,13 +552,7 @@ class StorageScanner:
                             break
                         relative = self._relative(entry.path, root)
                         if entry.entry_type is StorageEntryType.DIRECTORY:
-                            if self._excluded(
-                                library.exclude_rules, relative, entry.name, "", True
-                            ):
-                                continue
-                            if not self._directory_may_match(library.include_rules, relative):
-                                continue
-                            if library.max_depth is None or depth < library.max_depth:
+                            if self._can_descend(library, entry, relative, depth):
                                 pending.append((entry.path, depth + 1))
                             continue
                         if entry.entry_type is not StorageEntryType.FILE:

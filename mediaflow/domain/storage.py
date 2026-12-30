@@ -173,6 +173,7 @@ class StoragePage:
 
     entries: Sequence[StorageEntry]
     next_cursor: str | None = None
+    total: int | None = None  # Exact provider total, when available.
 
 
 WriteSource: TypeAlias = bytes | bytearray | memoryview | BinaryIO

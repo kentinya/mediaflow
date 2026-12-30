@@ -662,7 +662,7 @@ async function finishNativeRecovery(
   const evidence = detail.getByRole("region", { name: "条目证据" });
   await expect(
     detail.getByRole("heading", {
-      name: "流程已完成（恢复成功）",
+      name: "流程已完成",
       exact: true,
     }),
   ).toBeVisible();
@@ -1681,6 +1681,9 @@ test("a real Manual Organize Worker run keeps its reviewed plan through detail, 
   await expectRunTotal(page, seededRunTotal + 1);
   const row = page.getByRole("row").filter({ hasText: "One.2001.mkv" });
   await expect(row).toHaveCount(1);
+  await expect(
+    row.getByRole("cell", { name: "已完成", exact: true }),
+  ).toBeVisible();
   const readExecutionPath = async () => {
     const response = await page.waitForResponse(
       (response) =>
@@ -1699,6 +1702,9 @@ test("a real Manual Organize Worker run keeps its reviewed plan through detail, 
   expect(await firstExecutionPath).toBe("operator_workflow");
   const detail = page.getByRole("dialog", { name: "运行详情" });
   await expect(detail).toBeVisible();
+  await expect(
+    detail.getByRole("heading", { name: "流程已完成", exact: true }),
+  ).toBeVisible();
   const items = detail.getByRole("region", { name: "主条目" });
   await expect(items.locator(".mf-run-item-row")).toHaveCount(1);
   await expect(items.getByText("One.2001.mkv")).toBeVisible();
@@ -4672,7 +4678,48 @@ test("PATCH-20261111-2 native Metadata candidate recovery keeps the same Task th
   page,
   request,
 }) => {
-  await runNativeRecoveryJourney(page, request, "metadata", /确认作品/);
+  const seeded = await runNativeRecoveryJourney(
+    page,
+    request,
+    "metadata",
+    /确认作品/,
+  );
+  await openInventory(page);
+  const row = page.getByRole("row").filter({
+    has: page.locator(`[id="mf-task-center-run-${seeded.taskId}"]`),
+  });
+  await expect(
+    row.getByRole("cell", { name: "已完成", exact: true }),
+  ).toBeVisible();
+  await page.screenshot({
+    path: test.info().outputPath("completed-list.png"),
+    animations: "disabled",
+  });
+  await row.getByRole("button").click();
+  const detail = page.getByRole("dialog", { name: "运行详情" });
+  await expect(
+    detail.getByRole("heading", { name: "流程已完成", exact: true }),
+  ).toBeVisible();
+  await expect(detail).toHaveCSS("opacity", "1");
+  await page.screenshot({
+    path: test.info().outputPath("completed-detail.png"),
+  });
+
+  await detail.getByRole("button", { name: "关闭详情" }).click();
+  await expect(detail).toHaveCount(0);
+  await page.setViewportSize({ width: 390, height: 844 });
+  const card = page.locator(".mf-run-compact-card").filter({
+    has: page.locator(`[id="mf-task-center-run-${seeded.taskId}"]`),
+  });
+  await expect(card.getByText("已完成", { exact: true })).toBeVisible();
+  await card.getByRole("button").click();
+  await expect(
+    detail.getByRole("heading", { name: "流程已完成", exact: true }),
+  ).toBeVisible();
+  await expect(detail).toHaveCSS("opacity", "1");
+  await page.screenshot({
+    path: test.info().outputPath("completed-detail-narrow.png"),
+  });
 });
 
 test("PATCH-20261111-2 native Metadata correction searches explicitly before the same-Task summary", async ({

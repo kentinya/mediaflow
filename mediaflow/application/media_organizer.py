@@ -2,7 +2,8 @@ from __future__ import annotations
 
 import posixpath
 import time
-from collections.abc import Callable, Mapping
+from collections import deque
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
@@ -25,6 +26,7 @@ from mediaflow.application.mutation_paths import (
     plan_mutation_paths,
 )
 from mediaflow.application.organizer import OrganizePlanner, OrganizerExecutor
+from mediaflow.application.result_publication import ResultPublicationFailed
 from mediaflow.application.scan_filters import (
     ObservedSource,
     StabilityVerdict,
@@ -39,12 +41,14 @@ from mediaflow.application.workflow_retry import (
     WorkflowRetryController,
     classify_retryable_error,
 )
+from mediaflow.domain.automation import AutomationClaimLost
 from mediaflow.domain.classification import ClassificationStatus
 from mediaflow.domain.classification_review import ClassificationSelection
 from mediaflow.domain.failure import FailureExplanation
 from mediaflow.domain.history import OperationHistoryRecord, OperationHistoryRepository
 from mediaflow.domain.library import MediaLibrary, ResourceLibrary
 from mediaflow.domain.logging import Logger, LogLevel
+from mediaflow.domain.manual_safety import bounded_identity_path
 from mediaflow.domain.media_evidence import PipelineEvidence
 from mediaflow.domain.metadata import MetadataError, MetadataIdentificationStatus
 from mediaflow.domain.metadata_correction import MetadataCorrectionSelection
@@ -70,21 +74,25 @@ from mediaflow.domain.scanner import (
 )
 from mediaflow.domain.source_evidence import (
     OccurrenceState,
+    SourceVersionEvidence,
     occurrence_id_for,
     source_fingerprint,
     source_version_evidence,
 )
 from mediaflow.domain.storage import (
     Storage,
+    StorageEntry,
     StorageEntryType,
     StorageError,
     StorageErrorCode,
 )
 from mediaflow.domain.task_persistence import NON_ORGANIZING_ITEM_STAGES
+from mediaflow.domain.task_scheduling import TaskClaimFenceLost
 from mediaflow.domain.workflow_retry import RetryEvent, WorkflowRetryPolicy
 
 if TYPE_CHECKING:
-    from mediaflow.application.task_runtime import PersistentTaskCoordinator
+    from mediaflow.application.scanner import StorageScanner
+    from mediaflow.application.task_runtime import KernelTaskCoordinator, PersistentTaskCoordinator
     from mediaflow.domain.task_persistence import ConflictConfirmation, PersistentTaskItem
 
 # Operator-facing, secret-free next actions for the four preparation findings the
@@ -124,6 +132,12 @@ class IncompleteOrganizingScope(RuntimeError):
         """The bounded, secret-free operator explanation of this refusal."""
 
         return incomplete_scope_failure(self.errors)
+
+
+def directory_read_diagnostic(error: ScanError) -> str:
+    path = (bounded_identity_path(error.path) or "[redacted-path]") if error.path else "."
+    operation = error.operation if error.operation in {"stat", "list", "list_page"} else "read"
+    return f"{operation} {path!r:.78}: {error.storage_error.value}"
 
 
 def incomplete_scope_failure(errors: tuple[ScanError, ...]) -> FailureExplanation:
@@ -319,8 +333,11 @@ class MediaOrganizerService:
         source_fingerprint_state: str = "unverified",
         source_observed_at: datetime | None = None,
         resolve_source_evidence: bool = True,
+        _admitted_item: PersistentTaskItem | None = None,
+        _directory_entries: Mapping[str, StorageEntry] | None = None,
     ) -> MediaOrganizerItemResult:
-        tracked_item: PersistentTaskItem | None = None
+        tracked_item = _admitted_item
+        dispatched_item: PersistentTaskItem | None = None
         try:
             # A first explicit selection establishes its own exact source
             # evidence from one live Storage stat before any Provider call, so
@@ -329,7 +346,8 @@ class MediaOrganizerService:
             # may only compare the evidence the original work already saved: a
             # replaced file must never be re-bound to the old review.
             if (
-                resolve_source_evidence
+                tracked_item is None
+                and resolve_source_evidence
                 and source_occurrence_id is None
                 and source_fingerprint is None
             ):
@@ -347,7 +365,7 @@ class MediaOrganizerService:
                 if evidence is not None:
                     source_occurrence_id, source_fingerprint, source_fingerprint_state = evidence
                     source_observed_at = observed_at
-            elif not resolve_source_evidence:
+            elif tracked_item is None and not resolve_source_evidence:
                 # A continuation/retry may only consume the evidence the original
                 # work already saved.  Prove the live source still matches it
                 # before any Provider analysis, so a replacement at the same path
@@ -388,74 +406,29 @@ class MediaOrganizerService:
                         source_fingerprint_state,
                         deadline,
                     )
-            if self._task_coordinator and self._task_id:
-                # One bounded stat proves the comparable content version the
-                # ownership boundary (and, for automatic entrances, the history
-                # gate) compares.  It never substitutes for a first observation.
-                source_version = self._source_version_evidence(resource_library, storage_path)
-                try:
-                    tracked_item = self._task_coordinator.begin_item(
-                        self._task_id,
-                        resource_library.storage_id,
-                        resource_library.library_id,
-                        storage_path,
-                        source,
-                        source_occurrence_id=source_occurrence_id,
-                        source_fingerprint=source_fingerprint,
-                        source_fingerprint_state=source_fingerprint_state,
-                        source_observed_at=source_observed_at,
-                        # Every admitted TaskItem keeps the exact Storage-relative
-                        # identity and comparable content version it was admitted
-                        # under.  ``storage_path`` is already Storage-relative at
-                        # every caller (a scanner entry path or a persisted
-                        # TaskItem path), so it is recorded verbatim: that is what
-                        # makes one concrete source comparable across library
-                        # bindings, and what lets a later request prove the file
-                        # was genuinely replaced instead of holding the path
-                        # forever.
-                        source_storage_path=storage_path,
-                        source_version=source_version,
-                        enforce_source_ownership=self._enforce_source_ownership,
-                        # Slice 47 RO-6: an automatic pass asks this exact
-                        # source version's history question inside the same
-                        # admission transaction that decides the item, so a
-                        # manual failure recorded after any earlier read can
-                        # never slip through.  A deliberate manual request
-                        # never sets this flag.
-                        exclude_failed_history=self._exclude_failed_history,
-                    )
-                    if (
-                        self._exclude_failed_history
-                        and tracked_item is not None
-                        and tracked_item.stage in NON_ORGANIZING_ITEM_STAGES
-                    ):
-                        # The admission transaction already wrote this pass's
-                        # one honest not-processed row.  Nothing else happens:
-                        # no Provider call, no execution right, no mutation.
-                        return self._history_gate_result(source, tracked_item)
-                except Exception as error:  # noqa: BLE001 - one bounded refusal
-                    from mediaflow.application.task_runtime import TaskSourceOwnedError
-
-                    if not isinstance(error, TaskSourceOwnedError):
-                        raise
-                    # Another unfinished organizing work owns this exact source,
-                    # so this attempt gains no analysis and no mutation.  The
-                    # refusal is still published as this attempt's own durable
-                    # failed item: the item write is deliberately not re-gated by
-                    # the ownership boundary (that would refuse the record of the
-                    # refusal itself) while the source keeps its exact identity.
-                    return self._owned_source_item(
-                        source,
-                        resource_library,
-                        storage_path,
-                        source_occurrence_id,
-                        source_fingerprint,
-                        source_fingerprint_state,
-                        source_observed_at,
-                    )
+            if tracked_item is None and self._task_coordinator and self._task_id:
+                tracked_item, refusal = self._admit_source(
+                    source,
+                    resource_library,
+                    storage_path,
+                    source_occurrence_id,
+                    source_fingerprint,
+                    source_fingerprint_state,
+                    source_observed_at,
+                    self._source_version_evidence(resource_library, storage_path),
+                )
+                if refusal is not None:
+                    return refusal
             retry_outcome = self._retry_controller.execute(
                 lambda: self._run_read_only_strategy(
-                    source, resource_library=resource_library, storage_path=storage_path
+                    source,
+                    resource_library=resource_library,
+                    storage_path=storage_path,
+                    directory_entries=(
+                        tuple(_directory_entries.values())
+                        if _directory_entries is not None
+                        else None
+                    ),
                 ),
                 self._retry_policy,
                 stage="strategy",
@@ -626,6 +599,7 @@ class MediaOrganizerService:
                     self._storages[resource_library.storage_id],
                     plan.source_location,
                     attachment_policy,
+                    entries=_directory_entries.values() if _directory_entries is not None else None,
                 )
                 plan = AttachmentPlanner().plan(plan, file_set, resolved_library.storage)
             protected_paths: tuple[tuple[str, str], ...] = ()
@@ -724,6 +698,18 @@ class MediaOrganizerService:
             )
             if refused is not None:
                 return refused
+            if (
+                execute
+                and _admitted_item is not None
+                and plan.operation in {PlanOperation.MOVE, PlanOperation.COPY, PlanOperation.LINK}
+            ):
+                refusal = self._batch_preflight(
+                    resource_library, _admitted_item, plan, _directory_entries
+                )
+                if refusal is not None:
+                    return self._failed(
+                        source, strategy, refusal, tracked_item, retry_events, plan=plan
+                    )
             if execute and tracked_item is not None and self._task_coordinator is not None:
                 # A kernel-managed Task records the durable effect boundary
                 # immediately before the shared Executor starts.  An interrupted
@@ -738,6 +724,7 @@ class MediaOrganizerService:
                         if hasattr(plan.operation, "value")
                         else str(plan.operation),
                     )
+                    dispatched_item = tracked_item
             cleanup_protected_paths = tuple(
                 path for storage_id, path in protected_paths if storage_id == plan.source_storage_id
             )
@@ -778,7 +765,18 @@ class MediaOrganizerService:
                 retry_events=retry_events,
                 failure=failure if self._persist_failure_explanations else None,
             )
-            return self._complete(item, tracked_item)
+            try:
+                return self._complete(item, tracked_item)
+            except (AutomationClaimLost, TaskClaimFenceLost):
+                raise
+            except Exception as error:
+                if dispatched_item is not None:
+                    raise ResultPublicationFailed(
+                        dispatched_item, plan, execution, error
+                    ) from error
+                raise
+        except (AutomationClaimLost, ResultPublicationFailed, TaskClaimFenceLost):
+            raise
         except RetryInterrupted:
             return MediaOrganizerItemResult(source, error="workflow retry interrupted")
         except RetryExhausted as error:
@@ -786,6 +784,10 @@ class MediaOrganizerService:
         except Exception as error:
             from mediaflow.application.task_runtime import TaskLockError
 
+            if dispatched_item is not None:
+                # After dispatch only the owning Worker can settle the attempt.
+                # A pre-execution failure record would falsely assert zero effects.
+                raise
             if tracked_item is None and not isinstance(error, TaskLockError):
                 # A failure raised before any TaskItem was begun (for example a
                 # pre-Provider source/Storage boundary) must still publish its
@@ -823,40 +825,97 @@ class MediaOrganizerService:
         changed, disappeared, was unverifiable, or the Storage connection failed.
         """
 
-        if not occurrence or not fingerprint or state != OccurrenceState.VERIFIED.value:
-            return failure_explanation("source_unverified", durable="failed", side_effects="none")
-        storage = self._storages.get(resource_library.storage_id)
-        if storage is None:
-            return failure_explanation(
-                "storage_failure", durable="failed", side_effects="none", retry_safe=True
+        _, refusal = self._verified_source(
+            resource_library, storage_path, occurrence, fingerprint, state
+        )
+        return refusal
+
+    def _verified_source(
+        self,
+        library: ResourceLibrary,
+        storage_path: str,
+        occurrence: str | None,
+        fingerprint: str | None,
+        state: str,
+        *,
+        diagnose_read: bool = False,
+    ) -> tuple[StorageEntry | None, FailureExplanation | None]:
+        def refuse(category: str, *, retry_safe: bool = False):
+            return None, failure_explanation(
+                category, durable="failed", side_effects="none", retry_safe=retry_safe
             )
+
+        if not occurrence or not fingerprint or state != OccurrenceState.VERIFIED.value:
+            return refuse("source_unverified")
+        storage = self._storages.get(library.storage_id)
+        if storage is None:
+            return refuse("storage_failure", retry_safe=True)
         try:
             entry = storage.stat(storage_path)
         except StorageError as error:
-            if error.code is StorageErrorCode.NOT_FOUND:
-                return failure_explanation("source_missing", durable="failed", side_effects="none")
-            return failure_explanation(
-                "storage_failure", durable="failed", side_effects="none", retry_safe=True
+            missing = error.code is StorageErrorCode.NOT_FOUND
+            _, failure = refuse(
+                "source_missing" if missing else "storage_failure", retry_safe=not missing
             )
+            if diagnose_read:
+                diagnostic = directory_read_diagnostic(
+                    ScanError(
+                        posixpath.dirname(storage_path),
+                        error.operation,
+                        error.code,
+                        datetime.now(UTC),
+                    )
+                )
+                failure = replace(failure, message=f"{failure.message} ({diagnostic})")
+            return None, failure
         except (OSError, ValueError, KeyError):
-            return failure_explanation(
-                "storage_failure", durable="failed", side_effects="none", retry_safe=True
-            )
+            return refuse("storage_failure", retry_safe=True)
         if entry is None or entry.entry_type is not StorageEntryType.FILE:
-            return failure_explanation("source_missing", durable="failed", side_effects="none")
-        observed = source_fingerprint(
-            resource_library.storage_id, resource_library.library_id, entry
-        )
-        live_occurrence = occurrence_id_for(
-            resource_library.storage_id, resource_library.library_id, entry.path, observed.value
-        )
+            return refuse("source_missing")
+        observed = source_fingerprint(library.storage_id, library.library_id, entry)
         if (
             observed.state is not OccurrenceState.VERIFIED
             or observed.value != fingerprint
-            or live_occurrence != occurrence
+            or occurrence_id_for(library.storage_id, library.library_id, entry.path, observed.value)
+            != occurrence
         ):
-            return failure_explanation("source_changed", durable="failed", side_effects="none")
-        return None
+            return refuse("source_changed")
+        return entry, None
+
+    def _batch_preflight(
+        self,
+        library: ResourceLibrary,
+        item: PersistentTaskItem,
+        plan: OrganizePlan,
+        entries: Mapping[str, StorageEntry],
+    ) -> FailureExplanation | None:
+        storage = self._storages[library.storage_id]
+        for attachment in plan.attachment_plans:
+            path = attachment.source.path
+            try:
+                live = storage.stat(path)
+            except StorageError as error:
+                return self._directory_failure(
+                    ScanError(
+                        posixpath.dirname(path), error.operation, error.code, datetime.now(UTC)
+                    )
+                )
+            if (
+                live.path != path
+                or live.entry_type is not StorageEntryType.FILE
+                or source_version_evidence(live) != source_version_evidence(entries[path])
+            ):
+                return failure_explanation("source_changed", durable="failed", side_effects="none")
+        # Check the primary after planning, not against the earlier listing.
+        _, refusal = self._verified_source(
+            library,
+            item.source_path,
+            item.source_occurrence_id,
+            item.source_fingerprint,
+            item.source_fingerprint_state,
+            diagnose_read=True,
+        )
+        return refusal
 
     def _stability_deadline_refusal(
         self,
@@ -1035,6 +1094,46 @@ class MediaOrganizerService:
             return None
         return source_version_evidence(entry)
 
+    def _admit_source(
+        self,
+        source: str,
+        library: ResourceLibrary,
+        storage_path: str,
+        occurrence: str | None,
+        fingerprint: str | None,
+        state: str,
+        observed_at: datetime | None,
+        version: SourceVersionEvidence | None,
+        *,
+        defer_processing: bool = False,
+    ) -> tuple[PersistentTaskItem | None, MediaOrganizerItemResult | None]:
+        from mediaflow.application.task_runtime import TaskSourceOwnedError
+
+        try:
+            tracked = self._task_coordinator.begin_item(
+                self._task_id,
+                library.storage_id,
+                library.library_id,
+                storage_path,
+                source,
+                source_occurrence_id=occurrence,
+                source_fingerprint=fingerprint,
+                source_fingerprint_state=state,
+                source_observed_at=observed_at,
+                source_storage_path=storage_path,
+                source_version=version,
+                enforce_source_ownership=self._enforce_source_ownership,
+                exclude_failed_history=self._exclude_failed_history,
+                **({"defer_processing": True} if defer_processing else {}),
+            )
+        except TaskSourceOwnedError:
+            return None, self._owned_source_item(
+                source, library, storage_path, occurrence, fingerprint, state, observed_at
+            )
+        if self._exclude_failed_history and tracked.stage in NON_ORGANIZING_ITEM_STAGES:
+            return None, self._history_gate_result(source, tracked)
+        return tracked, None
+
     def _history_gate_result(
         self, source: str, tracked: PersistentTaskItem
     ) -> MediaOrganizerItemResult:
@@ -1116,6 +1215,8 @@ class MediaOrganizerService:
         state: str,
         observed_at: datetime | None,
         failure: FailureExplanation,
+        *,
+        counts_toward_limit: bool = True,
     ) -> MediaOrganizerItemResult:
         """Publish one rejected continuation source as this attempt's item/Result.
 
@@ -1140,7 +1241,9 @@ class MediaOrganizerService:
                 source_fingerprint_state=state,
                 source_observed_at=observed_at,
             )
-        return self._failed(source, None, failure, tracked, ())
+        return self._failed(
+            source, None, failure, tracked, (), counts_toward_limit=counts_toward_limit
+        )
 
     def _continuation_waiting_item(
         self,
@@ -1179,7 +1282,12 @@ class MediaOrganizerService:
         )
 
     def _run_read_only_strategy(
-        self, source: str, *, resource_library: ResourceLibrary, storage_path: str
+        self,
+        source: str,
+        *,
+        resource_library: ResourceLibrary,
+        storage_path: str,
+        directory_entries: tuple[StorageEntry, ...] | None = None,
     ) -> StrategyTestResult:
         # ``source`` is the operator/display identity.  The all-library batch
         # entrance renders it as ``StorageID:path``, which is not a media path:
@@ -1210,6 +1318,11 @@ class MediaOrganizerService:
                 (resource_library.storage_id, storage_path)
             ),
             storage_path=storage_path,
+            **(
+                {"source_directory_entries": directory_entries}
+                if directory_entries is not None
+                else {}
+            ),
             resource_root=self._source_library_roots.get(
                 resource_library.library_id, resource_library.root_path
             ),
@@ -1233,6 +1346,192 @@ class MediaOrganizerService:
             category=event.category.value,
             delay_seconds=event.delay_seconds,
         )
+
+    def process_automation_batch(
+        self,
+        library: ResourceLibrary,
+        *,
+        scanner: StorageScanner,
+        pages: Callable[[str], Iterator[tuple[StorageEntry, ...]]],
+        limit: int | None,
+        execute: bool,
+        stopped: CancellationCheck,
+    ) -> MediaOrganizerBatchResult:
+        """Admit up to the pinned limit before starting the production pipeline."""
+        if limit is None or limit < 1:
+            raise ValueError("automatic Task has no valid pinned item limit")
+        display_root = self._source_display_roots.get(library.library_id, library.root_path)
+        coordinator: KernelTaskCoordinator = self._task_coordinator
+        items: list[MediaOrganizerItemResult] = []
+        selected: deque[PersistentTaskItem] = deque()
+        rejected: set[str] = set()
+        waiting: dict[str, DiscoveredFile] = {}
+
+        def consider(file: DiscoveredFile) -> bool:
+            if file.path in rejected:
+                return False
+            if file.status is FileScanStatus.UNSTABLE:
+                waiting[file.path] = file
+                return False
+            if file.status is not FileScanStatus.READY:
+                return False
+            source = self._display_source(file.path, library, display_root)
+            observed_at = file.stable_since or file.discovered_at
+            entry, failure = self._verified_source(
+                library,
+                file.path,
+                file.occurrence_id,
+                file.fingerprint,
+                file.fingerprint_state,
+                diagnose_read=True,
+            )
+            if failure is not None:
+                items.append(
+                    self._refused_source_item(
+                        source,
+                        library,
+                        file.path,
+                        file.occurrence_id,
+                        file.fingerprint,
+                        file.fingerprint_state,
+                        observed_at,
+                        failure,
+                        counts_toward_limit=False,
+                    )
+                )
+                rejected.add(file.path)
+                return False
+            now = datetime.now(UTC)
+            if (
+                stability_decision(
+                    library.stability_policy,
+                    entry,
+                    now=now,
+                    unchanged_previous=file.stable_since is not None,
+                    observed_since=file.stable_since,
+                )
+                is not StabilityVerdict.STABLE
+            ):
+                waiting[file.path] = file
+                return False
+            tracked, refusal = self._admit_source(
+                source,
+                library,
+                file.path,
+                file.occurrence_id,
+                file.fingerprint,
+                file.fingerprint_state,
+                observed_at,
+                source_version_evidence(entry),
+                defer_processing=True,
+            )
+            if refusal is not None:
+                items.append(refusal)
+                rejected.add(file.path)
+                return False
+            selected.append(tracked)
+            return True
+
+        def discover(previous):
+            observed = scanner.scan_batch(
+                library,
+                pages=pages,
+                consider=consider,
+                limit=limit,
+                stopped=stopped,
+                previous=previous,
+            )
+            if observed.failure is not None:
+                raise IncompleteOrganizingScope((observed.failure,))
+            return observed
+
+        discovery = discover(self._previous_observations)
+        if not selected and waiting and not stopped():
+            remaining = min(self._wait_seconds(library, file) for file in waiting.values())
+            if 0 < remaining <= _MAX_STABILITY_WAIT_SECONDS:
+                previous = self._observation_map(library, list(waiting.values()))
+                time.sleep(remaining + 0.05)
+                waiting.clear()
+                discovery = discover(previous)
+        self._log(
+            LogLevel.INFO,
+            "automation discovery ended",
+            library_id=library.library_id,
+            selected=len(selected),
+            reason="cancelled"
+            if stopped()
+            else "quota_reached"
+            if discovery.limit_reached
+            else "scope_exhausted",
+        )
+        directory_entries = {
+            path: evidence
+            if isinstance(evidence, ScanError)
+            else {entry.path: entry for entry in evidence}
+            for path, evidence in discovery.directories.items()
+        }
+        for file in waiting.values():
+            if stopped():
+                break
+            items.append(self._waiting_item(library, file, display_root))
+        while selected and not stopped():
+            tracked = coordinator.start_batch_item(selected.popleft())
+            parent = posixpath.dirname(tracked.source_path)
+            entries = directory_entries[parent]
+            if isinstance(entries, ScanError):
+                items.append(
+                    self._failed(
+                        tracked.source_display,
+                        None,
+                        self._directory_failure(entries),
+                        tracked,
+                        (),
+                    )
+                )
+                continue
+            try:
+                item = self.process_file(
+                    tracked.source_display,
+                    resource_library=library,
+                    storage_path=tracked.source_path,
+                    execute=execute,
+                    _admitted_item=tracked,
+                    _directory_entries=entries,
+                )
+            except (AutomationClaimLost, TaskClaimFenceLost):
+                raise
+            except Exception:
+                # The current attempt may have crossed the mutation boundary.
+                # Only close its known-undispatched siblings here; the Worker
+                # still settles the marked attempt with its own effect evidence.
+                if selected:
+                    coordinator.stop_undispatched_batch_items(selected, cancelled=stopped())
+                raise
+            items.append(item)
+            self._apply_batch_moves(item, entries, tracked.source_path)
+        if selected:
+            coordinator.stop_undispatched_batch_items(selected, cancelled=True)
+        return MediaOrganizerBatchResult(tuple(items), bound_reached=discovery.limit_reached)
+
+    @staticmethod
+    def _directory_failure(error: ScanError) -> FailureExplanation:
+        return replace(
+            failure_explanation(
+                "storage_failure", durable="failed", side_effects="none", retry_safe=True
+            ),
+            message=f"未能核验来源或附件（{directory_read_diagnostic(error)}），文件留在来源。",
+        )
+
+    @staticmethod
+    def _apply_batch_moves(item, entries, source_path):
+        execution = item.execution
+        if execution is None or execution.operation is not PlanOperation.MOVE:
+            return
+        if execution.primary_completed:
+            entries.pop(source_path, None)
+        for attachment, result in zip(item.plan.attachment_plans, execution.attachment_results):
+            if result["status"] == "success" and result["effect_certainty"] == "verified_complete":
+                entries.pop(attachment.source.path, None)
 
     def process_library(
         self,
@@ -1668,6 +1967,7 @@ class MediaOrganizerService:
         *,
         plan: OrganizePlan | None = None,
         stage: str | None = None,
+        counts_toward_limit: bool = True,
     ) -> MediaOrganizerItemResult:
         failure = classify_failure(error, strategy=strategy, stage=stage)
         # A pre-classified bounded refusal (for example the exact source-identity
@@ -1684,6 +1984,7 @@ class MediaOrganizerService:
             error=message,
             retry_events=retry_events,
             failure=failure if bounded else None,
+            counts_toward_limit=counts_toward_limit,
         )
         self._log(LogLevel.ERROR, "media workflow failed", source=source, error=message)
         return self._complete(item, tracked_item)

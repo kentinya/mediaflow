@@ -18,6 +18,7 @@ from datetime import UTC, datetime
 from unittest import mock
 
 from mediaflow.application.strategy_test import SyntheticMetadataProvider
+from mediaflow.domain.failure import decode_failure_explanation
 from mediaflow.domain.manual_execution import (
     ManualExecutionItemStatus,
     ManualExecutionStatus,
@@ -1188,7 +1189,7 @@ class ManualTaskDiscoveryTests(_DiscoveryFixture):
             )
             if fail_publication:
                 self.assertEqual((), first_results)
-                self.assertEqual("unknown", first_execution["effect_certainty"])
+                self.assertEqual("verified_complete", first_execution["effect_certainty"])
             else:
                 self.assertEqual(["SUCCESS"], [result.status for result in first_results])
             mutations = list(value.source.mutations)
@@ -1603,8 +1604,8 @@ class ManualTaskDiscoveryTests(_DiscoveryFixture):
 
         The real Files chain admits one file, the Worker performs the actual
         move, and only the final item/Result publication fails persistently.
-        The ended attempt is retired with unknown-effect evidence and no
-        fabricated Result, the linked execution closes with the same evidence,
+        The ended attempt keeps the verified effect without a fabricated
+        Result, the linked execution closes with the same evidence,
         the flow completes, the shared slot is released, and later passes — and
         a database reopen — keep exactly those facts without any replay.
         """
@@ -1633,7 +1634,11 @@ class ManualTaskDiscoveryTests(_DiscoveryFixture):
             (stored,) = value.repository.list_items(task_id)
             self.assertIs(TaskItemStatus.FAILED, stored.status)
             self.assertEqual("technical_stop", stored.stage)
-            self.assertIn("unknown", stored.error or "")
+            failure = decode_failure_explanation(stored.error)
+            self.assertEqual("result_persistence", failure.category)
+            self.assertEqual("result_write_failed", failure.result_publication.code)
+            self.assertTrue(failure.result_publication.primary_completed)
+            self.assertTrue((self.target_root / stored.destination_path).is_file())
             self.assertEqual(0, len(value.repository.list_results(task_id)))
             executions = value.repository.list_manual_executions_for_task(task_id)
             self.assertEqual(1, len(executions))
@@ -1642,10 +1647,10 @@ class ManualTaskDiscoveryTests(_DiscoveryFixture):
                 {ManualExecutionStatus.PARTIAL_SUCCESS, ManualExecutionStatus.FAILED},
             )
             (execution_item,) = executions[0].items
-            self.assertIs(ManualExecutionItemStatus.FAILED, execution_item.status)
+            self.assertIs(ManualExecutionItemStatus.PARTIAL, execution_item.status)
             self.assertIsNone(execution_item.result_id)
-            self.assertEqual("unknown", execution_item.effect_certainty)
-            self.assertIn("result_persistence", execution_item.uncertain_effects)
+            self.assertEqual("verified_complete", execution_item.effect_certainty)
+            self.assertIn("MOVE", execution_item.completed_operations)
             # The real mutation happened exactly once and is never replayed.
             self.assertFalse((self.source_root / "Movies/One.2001.mkv").exists())
             effects = list(value.source.mutations) + list(value.target.mutations)
@@ -1661,6 +1666,36 @@ class ManualTaskDiscoveryTests(_DiscoveryFixture):
                 self.assertEqual(0, len(reopened.list_results(task_id)))
                 (reopened_item,) = reopened.list_items(task_id)
                 self.assertEqual("technical_stop", reopened_item.stage)
+
+    def test_lost_result_acknowledgement_keeps_published_files_and_finishes_the_batch(self):
+        paths = ["Movies/One.2001.mkv", "Movies/Two.2002.mkv"]
+        with self.journey(
+            task_scheduling=True, provider=self._two_file_recognition_journey()
+        ) as value:
+            status, admitted = self._admit(value, paths)
+            self.assertEqual(202, status, admitted)
+            task_id = admitted["organizeTaskId"]
+            discovery = self._drive(value, task_id)
+            preview, ready = self._ready_summary(value, task_id, discovery, paths)
+            complete = value.repository.complete_manual_execution_item
+
+            def publish_then_raise(*args, **kwargs):
+                complete(*args, **kwargs)
+                raise OSError("fixture: writer acknowledged after committing")
+
+            with mock.patch.object(
+                value.repository, "complete_manual_execution_item", side_effect=publish_then_raise
+            ) as publication:
+                task = self._execute(value, task_id, preview, ready, steps=1)
+            self.assertIs(PersistentTaskStatus.COMPLETED, task.status, task.error)
+            self.assertEqual(2, publication.call_count)
+            results = value.repository.list_results(task_id)
+            self.assertCountEqual(paths, [result.source_path for result in results])
+            for result in results:
+                self.assertEqual("verified_complete", result.effect_certainty)
+                self.assertIn("MOVE", result.completed_operations)
+                self.assertFalse((self.source_root / result.source_path).exists())
+                self.assertTrue((self.target_root / result.destination_path).is_file())
 
     def test_failed_publication_returns_the_pending_sibling_to_human_waiting(self) -> None:
         """A confirmed subset's ended attempt settles; the sibling stays owed.
@@ -1702,8 +1737,8 @@ class ManualTaskDiscoveryTests(_DiscoveryFixture):
             executions = value.repository.list_manual_executions_for_task(task_id)
             self.assertEqual(1, len(executions))
             (execution_item,) = executions[0].items
-            self.assertIs(ManualExecutionItemStatus.FAILED, execution_item.status)
-            self.assertEqual("unknown", execution_item.effect_certainty)
+            self.assertIs(ManualExecutionItemStatus.PARTIAL, execution_item.status)
+            self.assertEqual("verified_complete", execution_item.effect_certainty)
             self.assertFalse((self.source_root / "Movies/One.2001.mkv").exists())
             self.assertTrue((self.source_root / "Movies/Two.2002.mkv").exists())
 
@@ -1797,9 +1832,9 @@ class ManualTaskDiscoveryTests(_DiscoveryFixture):
             self.assertEqual(1, len(executions))
             self.assertIs(ManualExecutionStatus.CANCELLED, executions[0].status)
             (execution_item,) = executions[0].items
-            self.assertIs(ManualExecutionItemStatus.FAILED, execution_item.status)
-            self.assertEqual("unknown", execution_item.effect_certainty)
-            self.assertIn("result_persistence", execution_item.uncertain_effects)
+            self.assertIs(ManualExecutionItemStatus.PARTIAL, execution_item.status)
+            self.assertEqual("verified_complete", execution_item.effect_certainty)
+            self.assertIn("MOVE", execution_item.completed_operations)
             self.assertIsNone(execution_item.result_id)
             self.assertFalse((self.source_root / "Movies/One.2001.mkv").exists())
             effects = list(value.source.mutations) + list(value.target.mutations)
