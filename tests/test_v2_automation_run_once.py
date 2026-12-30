@@ -1953,6 +1953,59 @@ class RunOnceApiTests(unittest.TestCase):
             self.assertEqual(200, status, page)
             self.assertEqual(0, page["total"])
 
+    def _assert_live_automation_progress(self, *, scheduled: bool):
+        from mediaflow.application.organizer import OrganizerExecutor
+
+        self.media("Movies/One.2001.mkv")
+        self.media("Movies/Two.2002.mkv")
+        with self.journey(
+            maximum_files_per_run=10,
+            source_scope="Movies",
+            definitions=self._kernel_definition_document() if scheduled else None,
+        ) as value:
+            if scheduled:
+                (occurrence,) = self.scheduled(value).tick(value.clock.now)
+                task_id = occurrence.task_id
+            else:
+                status, admitted = self.admit(value)
+                self.assertEqual(202, status, admitted)
+                task_id = admitted["taskId"]
+
+            def read_progress(settled, total, flow_status):
+                status, page = self.request(value, "GET", "/api/operations/runs?view=all")
+                self.assertEqual(200, status, page)
+                row = next(row for row in page["items"] if row["task_id"] == task_id)
+                status, detail = self.request(value, "GET", f"/api/operations/runs/{task_id}")
+                self.assertEqual(200, status, detail)
+                for run in (row, detail):
+                    self.assertEqual(flow_status, run["status"])
+                    self.assertEqual({"settled": settled, "total": total}, run["file_progress"])
+                self.assertEqual(total, detail["progress"]["known_total"])
+                self.assertEqual(total is None, detail["progress"]["indeterminate"])
+                return detail
+
+            read_progress(0, None, "pending")
+            real_execute = OrganizerExecutor.execute
+            live = []
+
+            def observe(executor, plan, *args, **kwargs):
+                detail = read_progress(len(live), None, "running")
+                self.assertEqual(1, detail["progress"]["dispositions"]["active"])
+                live.append(plan.source)
+                return real_execute(executor, plan, *args, **kwargs)
+
+            with patch.object(OrganizerExecutor, "execute", observe):
+                self.execute(value)
+            self.assertEqual(2, len(live))
+            detail = read_progress(2, 2, "completed")
+            self.assertEqual(2, detail["file_result_counts"]["success"])
+
+    def test_live_run_once_progress(self):
+        self._assert_live_automation_progress(scheduled=False)
+
+    def test_live_scheduled_progress(self):
+        self._assert_live_automation_progress(scheduled=True)
+
     def test_completed_run_once_counts_partial_and_failed_files_independently(self):
         """One partial and one failed file keep independent facts on both reads.
 

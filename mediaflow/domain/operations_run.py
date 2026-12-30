@@ -330,6 +330,8 @@ class OperationsRunOverview:
     #: Live read-only progress over the exact TaskItem population. The stage
     #: is a small public bucket, never an arbitrary internal stage string.
     processed_items: int | None = None
+    #: Display counts from one TaskItem snapshot; the total can still be open.
+    file_progress: tuple[int, int | None] | None = None
     current_stage: str | None = None
     #: The current, real operator-attention facet: exactly the union of the
     #: four business problem types a human must still decide.  A plain status
@@ -598,8 +600,8 @@ class OperationsRunProgress:
     panel presents together always share one read basis.
 
     ``known_total`` is ``None`` when discovery totals are genuinely unknown
-    (a scan still discovering, or a task that has not admitted any item
-    yet): the caller must publish the progress as *indeterminate* instead of
+    (the Task can still admit more primary files): the caller must publish
+    the progress as *indeterminate* instead of
     inventing a total or a percentage.  ``dispositions`` partitions the
     primary item population; ``uncertain_success`` counts items whose status
     says success while their latest durable Result still declares uncertain

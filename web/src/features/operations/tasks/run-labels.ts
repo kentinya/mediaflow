@@ -1,7 +1,17 @@
 import {
   RUN_STATUS_LABELS,
+  type RunStatus,
   type RunSummary,
 } from "../../../entities/operations/run";
+
+export function openRunProgressLabel(
+  settled: number,
+  status?: RunStatus,
+): string {
+  return settled === 0 && status === "pending"
+    ? "等待开始"
+    : `已处理 ${settled} 个文件`;
+}
 
 /** The durable status label, including the bounded preparation refusal fact. */
 export function runStatusLabel(run: RunSummary): string {

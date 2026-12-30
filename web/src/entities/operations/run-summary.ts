@@ -179,6 +179,10 @@ export interface RunSummary {
   readonly failedItems: number | null;
   /** Distinct terminal TaskItems observed in the same bounded read. */
   readonly processedItems: number | null;
+  readonly fileProgress: {
+    readonly settled: number;
+    readonly total: number | null;
+  } | null;
   /** The ended list's per-file outcome summary (durable item statuses):
    * recorded successes, partial results and the two caveat facets — a latest
    * Result with an unknown effect, and a settled file whose attempt ended
@@ -438,6 +442,25 @@ export function normalizeRunSummary(payload: unknown): RunSummary {
   const completedItems = optionalCount(source, "completed_items");
   const failedItems = optionalCount(source, "failed_items");
   const processedItems = optionalCount(source, "processed_items");
+  const rawFileProgress = source["file_progress"];
+  let fileProgress: RunSummary["fileProgress"] = null;
+  if (rawFileProgress === undefined) {
+    if (processedItems !== null && totalItems !== null) {
+      fileProgress = { settled: processedItems, total: totalItems };
+    }
+  } else if (rawFileProgress !== null) {
+    const summary = readRecord(rawFileProgress, "file_progress");
+    const settled = optionalCount(summary, "settled");
+    const total = optionalCount(summary, "total");
+    if (
+      settled === null ||
+      summary["total"] === undefined ||
+      (total !== null && settled > total)
+    ) {
+      fail();
+    }
+    fileProgress = { settled, total };
+  }
   // Slice 48 RO-3: the aggregate's completed count is *ended processing
   // attempts* (failures, partial results, skips, ignores and individual
   // cancellations included) — never only the successful files.  The failed
@@ -565,6 +588,7 @@ export function normalizeRunSummary(payload: unknown): RunSummary {
     completedItems,
     failedItems,
     processedItems,
+    fileProgress,
     successItems,
     partialItems,
     failedOnlyItems,

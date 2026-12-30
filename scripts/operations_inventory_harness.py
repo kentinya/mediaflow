@@ -430,6 +430,7 @@ class AppState:
         #: One-shot network boundary for a lost Execute response whose real
         #: request reaches admission only after the browser's read-only checks.
         self.execute_admission_gate: dict[str, threading.Event] | None = None
+        self.automation_progress_releases: dict[str, threading.Event] = {}
         #: One held Notification Worker attempt for the delivery ownership race.
         self.held_delivery_attempt: dict[str, object] | None = None
 
@@ -3323,7 +3324,7 @@ def seed_authority_refusal(state: AppState, *, missing_snapshot: bool = False) -
 
 
 def run_automation_run_once_worker(
-    state: AppState, *, discovery_id: str, failure_fixture: str = ""
+    state: AppState, *, discovery_id: str, failure_fixture: str = "", observe_progress: bool = False
 ) -> dict[str, object]:
     """Advance the explicit Run once Task through the resident Task engine.
 
@@ -3373,7 +3374,24 @@ def run_automation_run_once_worker(
             "two": ("Two.2002.mkv", "Three.2003.mkv"),
             "third": ("Three.2003.mkv",),
         }.get(failure_fixture)
-        if failed_sources:
+        if observe_progress:
+            release = state.automation_progress_releases.setdefault(task.task_id, threading.Event())
+            execute = OrganizerExecutor.execute
+            calls = 0
+
+            def hold_second(executor, *args, **kwargs):
+                nonlocal calls
+                calls += 1
+                if calls == 2 and not release.wait(timeout=30):
+                    raise TimeoutError("progress observation was not released")
+                return execute(executor, *args, **kwargs)
+
+            try:
+                with patch.object(OrganizerExecutor, "execute", hold_second):
+                    advanced = _run_manual_task_once(state, task_id=task.task_id)
+            finally:
+                state.automation_progress_releases.pop(task.task_id, None)
+        elif failed_sources:
             executor = _failure_for_named_execution_items(failed_sources)
             with patch(
                 "mediaflow.application.automation_definition_execution.OrganizerExecutor",
@@ -5121,7 +5139,15 @@ def application(environ, start_response):
                 STATE,
                 discovery_id=discovery_id,
                 failure_fixture=(query.get("failureFixture") or [""])[0],
+                observe_progress=(query.get("observeProgress") or [""])[0] == "1",
             )
+        elif path == "/__harness__/release-automation-progress" and method == "POST":
+            query = urllib.parse.parse_qs(str(environ.get("QUERY_STRING", "")))
+            task_id = (query.get("taskId") or [""])[0]
+            release = STATE.automation_progress_releases.get(task_id)
+            if release is not None:
+                release.set()
+            document = {"released": release is not None}
         elif path == "/__harness__/automation-run-once-state" and method == "GET":
             query = urllib.parse.parse_qs(str(environ.get("QUERY_STRING", "")))
             discovery_id = (query.get("discoveryId") or [""])[0]

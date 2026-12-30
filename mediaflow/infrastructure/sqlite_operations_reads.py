@@ -1536,26 +1536,10 @@ class SQLiteOperationsReadRepository:
         scan_errors: int | None = None
         scan_discovery_complete: bool | None = None
         scan_progress: dict[str, int] = {}
-        indeterminate = False
-        if not terminal:
-            admitted_raw = overview.total_items
-            admitted = (
-                int(admitted_raw)
-                if isinstance(admitted_raw, int)
-                and not isinstance(admitted_raw, bool)
-                and 0 <= admitted_raw <= self._RUN_ADMITTED_ITEMS_MAXIMUM
-                else None
-            )
-            if total == 0 and not admitted:
-                # Nothing admitted yet: a total would be invented.
-                indeterminate = True
-            elif admitted is not None and admitted > total:
-                # The admission counter proves more items than have
-                # materialized rows; the difference is published inside the
-                # pending disposition so the partition keeps reconciling.
-                dispositions["pending"] += admitted - total
-                total = admitted
-        known_total = None if indeterminate else total
+        known_total = overview.file_progress[1] if overview.file_progress else None
+        if known_total is not None:
+            # Admitted files without a materialized row are still pending.
+            dispositions["pending"] += known_total - total
         if uncertain_success > dispositions.get("success", 0):
             uncertain_success = dispositions.get("success", 0)
         missing_result_statuses = {}
@@ -1607,7 +1591,7 @@ class SQLiteOperationsReadRepository:
         return OperationsRunProgress(
             available=True,
             known_total=known_total,
-            indeterminate=indeterminate,
+            indeterminate=known_total is None,
             dispositions=dispositions,
             uncertain_success=uncertain_success,
             attachment_steps=attachment_steps,
@@ -2373,11 +2357,24 @@ class SQLiteOperationsReadRepository:
                 if row["resource_library_id"] not in {None, ""}
                 else None
             )
-        total_items = row["total_items"]
-        if run_kind == "discovery":
-            # A discovery carries no Task-item population yet; an honest
-            # unknown aggregate, never a fabricated progress triple.
-            total_items = None
+        total_items = row["total_items"] if run_kind == "task" else None
+        item_population = row["item_population"]
+        settled = row["settled_items"]
+        file_progress = None
+        if run_kind == "task" and derived_status is not OperationsRunStatus.UNKNOWN:
+            progress_total = None
+            if derived_status in {
+                OperationsRunStatus.COMPLETED,
+                OperationsRunStatus.FAILED,
+                OperationsRunStatus.CANCELLED,
+            }:
+                progress_total = item_population
+            elif not row["progress_scope_open"]:
+                admitted = total_items or 0
+                if not 0 <= admitted <= self._RUN_ADMITTED_ITEMS_MAXIMUM:
+                    admitted = 0
+                progress_total = max(item_population, admitted) or None
+            file_progress = (settled, progress_total)
         problem_types = tuple(
             problem for problem in RECOVERY_PROBLEM_TYPES if bool(row[f"has_{problem}_problem"])
         )
@@ -2408,7 +2405,10 @@ class SQLiteOperationsReadRepository:
             total_items=total_items,
             completed_items=(None if run_kind == "discovery" else row["completed_items"]),
             failed_items=(None if run_kind == "discovery" else row["failed_items"]),
-            processed_items=(None if run_kind == "discovery" else row["processed_items"]),
+            processed_items=(
+                settled if total_items is not None and item_population <= total_items else None
+            ),
+            file_progress=file_progress,
             current_stage=(str(row["current_stage"]) if row["current_stage"] is not None else None),
             attention=bool(row["derived_attention"]),
             problem_types=problem_types,

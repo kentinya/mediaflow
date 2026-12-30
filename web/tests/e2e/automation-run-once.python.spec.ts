@@ -369,6 +369,52 @@ test.beforeEach(async ({ page }) => {
   await page.request.post("/__harness__/restore-source-media");
 });
 
+test("Task Center keeps real Run once progress readable before the total is known", async ({
+  page,
+}, testInfo) => {
+  await publishRunOnceDefinition(page, { sourceScope: "电影" });
+  const taskId = await runOnceFromList(page);
+  await page.getByRole("link", { name: "任务中心", exact: true }).click();
+  const task = page.locator(`#mf-task-center-run-${taskId}`);
+  const row = page.getByRole("row").filter({ has: task });
+  await expect(row.getByText("等待开始")).toBeVisible();
+
+  const worker = page.request.post(
+    `/__harness__/run-automation-run-once-worker?discoveryId=${taskId}&observeProgress=1`,
+  );
+  const detail = page.getByRole("dialog", { name: "运行详情" });
+  const progress = detail.getByRole("region", { name: "处理进度" });
+  try {
+    await expect(row.getByText("已处理 1 个文件")).toBeVisible();
+    await page.screenshot({ path: testInfo.outputPath("running-list.png") });
+    await task.click();
+    await expect(progress.getByText("已处理 1 个文件")).toBeVisible();
+    await expect(progress.getByText(/1 \/ 2|不可用/)).toHaveCount(0);
+    await expect(detail).toHaveCSS("opacity", "1");
+    await page.screenshot({
+      path: testInfo.outputPath("running-desktop.png"),
+      animations: "disabled",
+    });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(progress.getByText("已处理 1 个文件")).toBeVisible();
+    await page.screenshot({
+      path: testInfo.outputPath("running-narrow.png"),
+      animations: "disabled",
+    });
+  } finally {
+    await page.request.post(
+      `/__harness__/release-automation-progress?taskId=${taskId}`,
+    );
+    expect(await (await worker).json()).toMatchObject({ status: "completed" });
+  }
+  await expect(progress.getByText("2 / 2 个主文件")).toBeVisible();
+  await detail.getByRole("button", { name: "关闭详情" }).click();
+  await expect(
+    page.getByRole("listitem").filter({ has: task }).getByText("2 / 2 项"),
+  ).toBeVisible();
+  await expect(task).toBeFocused();
+});
+
 test("a disabled published definition runs once from the list without a file picker", async ({
   page,
 }, testInfo) => {

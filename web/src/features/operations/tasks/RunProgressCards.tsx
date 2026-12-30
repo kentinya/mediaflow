@@ -7,6 +7,7 @@ import {
   RUN_DISPOSITION_LABELS,
   type RunProgressAvailable,
 } from "../../../entities/operations/run-detail";
+import { openRunProgressLabel } from "./run-labels";
 
 /**
  * The independent file outcomes of one run, published beside the flow status
@@ -156,16 +157,18 @@ export function RunProgressCard({
     phase === "confirming" && confirmable !== null && confirmable > 0
       ? confirmable
       : null;
+  const { success, failed_partial, skipped, ignored, cancelled } =
+    progress.dispositions;
   return (
     <section className="mf-run-progress" aria-label="处理进度">
       <p className="mf-run-progress-line">
         <strong>处理进度</strong>
         {progress.indeterminate || progress.knownTotal === null ? (
           <span>
-            总数未知
-            {progress.scanDiscoveryComplete === false
-              ? "（文件发现仍在进行）"
-              : "（该任务尚无可知的总数）"}
+            {openRunProgressLabel(
+              success + failed_partial + skipped + ignored + cancelled,
+              status,
+            )}
           </span>
         ) : (
           <span>
@@ -175,24 +178,20 @@ export function RunProgressCard({
           </span>
         )}
       </p>
-      {!progress.indeterminate && progress.knownTotal !== null && (
-        <>
-          {pendingConfirmation !== null && (
-            <p className="mf-dashboard-meta">
-              {executedFiles > 0
-                ? `已执行 ${executedFiles} 个文件；`
-                : recordedResults > 0
-                  ? "已有文件结果，本次未执行文件操作；"
-                  : "尚未执行文件操作，暂无文件结果；"}
-              {pendingConfirmation} 个文件等待确认，确认前不执行文件操作。
-            </p>
-          )}
-          {progress.dispositions.active > 0 && (
-            <p className="mf-dashboard-meta">
-              {RUN_DISPOSITION_LABELS.active} {progress.dispositions.active}
-            </p>
-          )}
-        </>
+      {pendingConfirmation !== null && (
+        <p className="mf-dashboard-meta">
+          {executedFiles > 0
+            ? `已执行 ${executedFiles} 个文件；`
+            : recordedResults > 0
+              ? "已有文件结果，本次未执行文件操作；"
+              : "尚未执行文件操作，暂无文件结果；"}
+          {pendingConfirmation} 个文件等待确认，确认前不执行文件操作。
+        </p>
+      )}
+      {progress.dispositions.active > 0 && (
+        <p className="mf-dashboard-meta">
+          {RUN_DISPOSITION_LABELS.active} {progress.dispositions.active}
+        </p>
       )}
       {progress.scanErrors !== null && progress.scanErrors > 0 && (
         <p className="mf-run-outcome mf-run-outcome-warning">

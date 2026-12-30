@@ -136,6 +136,30 @@ function lifecycleProjection(overrides: Record<string, unknown> = {}) {
 }
 
 describe("run summary normalization", () => {
+  it("keeps settled file progress available without a denominator", () => {
+    expect(
+      normalizeRunSummary(
+        runDocument({
+          status: "running",
+          total_items: 0,
+          completed_items: 0,
+          failed_items: 0,
+          processed_items: null,
+          file_progress: { settled: 7, total: null },
+        }),
+      ).fileProgress,
+    ).toEqual({ settled: 7, total: null });
+    for (const file_progress of [
+      { settled: 7, total: 6 },
+      { settled: -1, total: null },
+      { settled: 7 },
+    ]) {
+      expect(() => normalizeRunSummary(runDocument({ file_progress }))).toThrow(
+        RunNormalizationError,
+      );
+    }
+  });
+
   it("decodes formal file outcomes separately from older status counters", () => {
     const counts = {
       success: 1,

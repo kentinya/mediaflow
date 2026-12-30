@@ -998,4 +998,8 @@ class TaskCenterRoutes:
         document = operations_run_document(overview)
         counts = overview.file_result_counts
         document["file_result_counts"] = dict(counts) if counts is not None else None
+        progress = overview.file_progress
+        document["file_progress"] = (
+            {"settled": progress[0], "total": progress[1]} if progress is not None else None
+        )
         return document

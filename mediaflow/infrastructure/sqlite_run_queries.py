@@ -15,6 +15,7 @@ from mediaflow.domain.operations_run import (
 )
 from mediaflow.domain.task_persistence import (
     MEDIA_LIBRARY_TASK_COMMAND_PREFIX,
+    SETTLED_ITEM_STATUSES,
 )
 from mediaflow.infrastructure.sqlite_runtime_schema import (
     task_command_family_sql,
@@ -478,6 +479,7 @@ def run_query_sql() -> str:
     # persisted Job→Task link, a transfer Task, or the standalone Task
     # anchor.  Every problem probe below binds to this same identity.
     task_identity = "COALESCE(runs.linked_task_id, runs.transfer_task_id, runs.anchor_id)"
+    settled_statuses = ", ".join(_sql_string(value) for value in sorted(SETTLED_ITEM_STATUSES))
     problem_predicates = {
         problem: problem_item_predicate(problem)[0] for problem in RECOVERY_PROBLEM_TYPES
     }
@@ -655,25 +657,30 @@ def run_query_sql() -> str:
                -- explicitly unavailable instead of being misread as
                -- truncation.  Nothing is backfilled from today's Active.
                NULL AS admitted_item_bound,
-               CASE WHEN task_status.task_id IS NULL OR task_status.total_items IS NULL
-                    THEN NULL
-                    -- The declared admission total must bound the WHOLE
-                    -- durable TaskItem population, not only its terminal
-                    -- subset: a waiting/pending/processing item beyond the
-                    -- declared total is an inconsistent snapshot, so no
-                    -- processed ratio is published at all.
-                    WHEN (SELECT COUNT(*) FROM task_items population_items
-                          WHERE population_items.task_id = {task_identity})
-                         > task_status.total_items
-                    THEN NULL ELSE (
+               (SELECT COUNT(*) FROM task_items population_items
+                WHERE population_items.task_id = {task_identity}) AS item_population,
+               (
                    SELECT COUNT(*)
                    FROM task_items progress_items
                    WHERE progress_items.task_id = {task_identity}
-                   AND progress_items.status IN (
-                       'dry_run', 'success', 'partial', 'failed', 'skipped',
-                       'cancelled', 'ignored'
+                   AND progress_items.status IN ({settled_statuses})
+               ) AS settled_items,
+               CASE WHEN task_status.status IN ('pending', 'running') AND (
+                   -- Automatic entry writes concrete sources one at a time.
+                   -- An item limit is not a total: excluded sources need not fill it.
+                   ((display.origin_definition_id IS NOT NULL
+                     OR display.origin_kind = 'remote-organize')
+                    AND NOT EXISTS (SELECT 1 FROM task_initial_executions initial
+                                    WHERE initial.task_id = task_status.task_id))
+                   -- Files can publish individual issues before its first
+                   -- complete plan. A later reanalysis does not reopen the scope.
+                   OR EXISTS (
+                       SELECT 1 FROM media_discoveries preparation
+                       WHERE preparation.organize_task_id = task_status.task_id
+                         AND NOT EXISTS (SELECT 1 FROM manual_previews plan
+                                         WHERE plan.intent_id = preparation.intent_id)
                    )
-               ) END AS processed_items,
+               ) THEN 1 ELSE 0 END AS progress_scope_open,
                (SELECT CASE
                    WHEN COUNT(DISTINCT CASE
                        WHEN current_items.stage IN (

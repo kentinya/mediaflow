@@ -12,7 +12,11 @@ import { ScrollRegion } from "../../../shared/ui/scroll-area";
 import { WorkspaceReadRegion } from "../../../shared/ui/workspace-read-region";
 import { TaskCenterListTail } from "./TaskCenterListTail";
 import { TaskRefreshControl as RefreshControl } from "./TaskRefreshControl";
-import { commandLabelOf, runStatusLabel } from "./run-labels";
+import {
+  commandLabelOf,
+  openRunProgressLabel,
+  runStatusLabel,
+} from "./run-labels";
 import { formatRunDateTime } from "./run-time";
 
 export function RunInventoryList({
@@ -184,10 +188,13 @@ function RunInventoryRows({
         )}
       </>
     );
+    const progress = run.fileProgress;
     const result =
-      run.processedItems === null || run.totalItems === null
+      progress === null
         ? "不可用"
-        : `${run.processedItems} / ${run.totalItems} 项`;
+        : progress.total === null
+          ? openRunProgressLabel(progress.settled, run.status)
+          : `${progress.settled} / ${progress.total} 项`;
     const time = `${RUN_TRIGGER_LABELS[run.trigger]} · ${formatRunDateTime(run.createdAt)}`;
     if (compact) {
       return (

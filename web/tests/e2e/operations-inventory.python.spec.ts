@@ -1566,7 +1566,7 @@ test("an indeterminate run states an unknown total instead of inventing one", as
   const runningRow = page
     .getByRole("row")
     .filter({ hasText: "进行中" })
-    .filter({ hasText: "0 / 0 项" })
+    .filter({ hasText: "已处理 0 个文件" })
     .first();
   await expect(runningRow).toBeVisible();
   await runningRow.getByRole("button").first().click();
@@ -1574,9 +1574,9 @@ test("an indeterminate run states an unknown total instead of inventing one", as
   await expect(detail).toBeVisible();
 
   const progress = detail.getByRole("region", { name: "处理进度" });
-  await expect(progress.getByText(/总数未知/)).toBeVisible();
+  await expect(progress.getByText("已处理 0 个文件")).toBeVisible();
   // No fabricated denominator or success percentage is printed.
-  await expect(progress.getByText(/已处理/)).toHaveCount(0);
+  await expect(progress.getByText(/\d+ \/ \d+|%/)).toHaveCount(0);
 });
 
 test("the detail tab and filter context survives a reload through auth continuation", async ({
