@@ -29,6 +29,7 @@ _MESSAGES = {
     "source_changed": (
         "source changed: the exact reviewed source was replaced before continuation"
     ),
+    "source_unavailable": "source could not be validated for continuation",
     "source_missing": ("source missing: the exact reviewed source is no longer present in Storage"),
     "source_unverified": (
         "source unverified: the reviewed source cannot prove its original occurrence"
@@ -88,6 +89,7 @@ _NEXT = {
     "source_changed": (
         "re-select the source from the current Files view and prepare a new summary"
     ),
+    "source_unavailable": "inspect the original source in Files",
     "source_missing": ("restore the original source or re-select it from the current Files view"),
     "source_unverified": (
         "re-select the source from the current Files view and prepare a new summary"
@@ -287,6 +289,8 @@ def _category_from_text(text: str) -> str | None:
         return "unattended_authority"
     if "changed or was replaced" in text or "source changed" in text:
         return "source_changed"
+    if text == "manual task engine could not advance this stage (source unavailable)":
+        return "source_unavailable"
     if "no longer present" in text or "source missing" in text:
         return "source_missing"
     if "cannot prove its original occurrence" in text or "source unverified" in text:

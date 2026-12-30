@@ -14,6 +14,7 @@ const FAILURE_COPY: Readonly<Record<string, string>> = {
   unattended_authority: "自动执行授权未满足",
   unstable_source: "来源文件仍在变化",
   source_changed: "已核查的来源已被替换",
+  source_unavailable: "来源文件未通过校验",
   source_missing: "已核查的来源已不存在",
   source_unverified: "无法证明来源仍是原来源",
   source_already_organizing: "该文件已属于未结束的整理工作",

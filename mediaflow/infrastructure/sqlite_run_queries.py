@@ -16,6 +16,7 @@ from mediaflow.domain.operations_run import (
 from mediaflow.domain.task_persistence import (
     MEDIA_LIBRARY_TASK_COMMAND_PREFIX,
     SETTLED_ITEM_STATUSES,
+    SETTLED_TASK_FLOW_STATUSES,
 )
 from mediaflow.infrastructure.sqlite_runtime_schema import (
     task_command_family_sql,
@@ -1332,6 +1333,17 @@ def files_decision_awaiting_analysis_sql(item_alias: str) -> str:
     END"""
 
 
+def task_flow_unfinished_sql(item_alias: str) -> str:
+    """Whether this item's parent flow can still own human work."""
+
+    settled = ", ".join(_sql_string(status) for status in sorted(SETTLED_TASK_FLOW_STATUSES))
+    return (
+        "EXISTS (SELECT 1 FROM tasks owner_task "
+        f"WHERE owner_task.task_id = {item_alias}.task_id "
+        f"AND owner_task.status NOT IN ({settled}))"
+    )
+
+
 def _native_pending_confirmation_sql(item_alias: str, problem_type: str) -> str:
     """A kernel-managed Task item whose saved four-type decision awaits its
     on-page summary/confirmation.
@@ -1357,7 +1369,7 @@ def _native_pending_confirmation_sql(item_alias: str, problem_type: str) -> str:
         "OR EXISTS (SELECT 1 FROM manual_recovery_preparations native_prep "
         f"WHERE native_prep.source_task_id = {item_alias}.task_id "
         f"AND native_prep.source_item_id = {item_alias}.item_id "
-        "AND native_prep.status IN ('prepared', 'confirmed'))"
+        "AND native_prep.current = 1 AND native_prep.status = 'prepared')"
         ") "
         f"AND {native_current_decision_kind_sql(item_alias)} "
         f"= {_sql_string(problem_type)})"
@@ -1388,8 +1400,8 @@ def problem_item_predicate(problem_type: str) -> tuple[str, tuple[object, ...]]:
     required human journey — saved decision → linked analysis → prepared
     summary — and drop it only when the exact confirmed follow-up already
     took over (or a legal ignore/skip ended the item). Once the parent
-    Task is durably cancelled, its reviews are history, not outstanding
-    decisions. A cancellation request alone does not remove them.
+    flow ends, its remaining reviews and plans are history, not outstanding
+    decisions. A cancellation request or a sibling failure alone does not end the flow.
     A resolver that already recorded its decision must not hide a remaining live blocker
     on the same item: an open review of the type always wins over the
     resolved decision that preceded it.
@@ -1468,8 +1480,7 @@ def problem_item_predicate(problem_type: str) -> tuple[str, tuple[object, ...]]:
     else:
         raise ValueError("run problem item type is invalid")
     return (
-        f"({predicate} AND NOT EXISTS (SELECT 1 FROM tasks cancelled_task "
-        "WHERE cancelled_task.task_id = i.task_id AND cancelled_task.status = 'cancelled'))",
+        f"({task_flow_unfinished_sql('i')} AND {predicate})",
         (),
     )
 

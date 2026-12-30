@@ -3690,6 +3690,74 @@ def seed_scheduled_worker_scope(state: AppState) -> dict[str, object]:
     }
 
 
+_CONTINUATION_SCOPES = {"EpisodeProbe/ExpiredSummary", "EpisodeProbe/LiveSummary"}
+
+
+def seed_metadata_continuation_scope(state: AppState, scope: str) -> dict[str, object]:
+    if scope not in _CONTINUATION_SCOPES:
+        raise ValueError("unknown metadata continuation scope")
+    root = state.managed.root / "source" / scope
+    root.mkdir(parents=True, exist_ok=True)
+    for episode in range(2, 11):
+        # The Worker orders the sources when admitting the Task. Put the
+        # source to be removed at the end of this offline fixture's scope.
+        prefix = "Z/" if episode == 2 else ""
+        file = root / f"{prefix}Invasion.2021.S01E{episode:02}.mkv"
+        file.parent.mkdir(exist_ok=True)
+        file.write_bytes(b"metadata continuation fixture")
+        stamp = (datetime.now(UTC) - timedelta(hours=2)).timestamp()
+        os.utime(file, (stamp, stamp))
+    if scope.endswith("/LiveSummary"):
+        file = root / "ProviderFail.2011.mkv"
+        file.write_bytes(b"metadata provider failure fixture")
+        os.utime(file, (stamp, stamp))
+    return {"scope": scope}
+
+
+def run_metadata_continuation_worker(state: AppState, task_id: str, mode: str) -> dict:
+    task = state.repository.get_task(task_id)
+    if task is None or task.scope_path not in _CONTINUATION_SCOPES:
+        raise ValueError("unknown metadata continuation Task")
+    missing = None
+    if mode == "expire":
+        last = state.repository.list_items(task_id)[-1]
+        if not last.source_path.startswith(task.scope_path + "/"):
+            raise ValueError("unexpected continuation fixture source")
+        missing = last.source_path
+        (state.managed.root / "source" / missing).unlink()
+    provider = state.managed.metadata_registry.resolve("tmdb")
+    with (
+        patch.object(
+            provider,
+            "_candidates",
+            (
+                MediaCandidate("tmdb", "1701", MediaType.TV, "Invasion", year=2021),
+                MediaCandidate("tmdb", "1702", MediaType.TV, "Invasion", year=2021),
+            ),
+        ),
+        patch.object(provider, "_episodes", tuple(range(2, 11))),
+    ):
+        advanced = _run_manual_task_once(state, task_id=task_id)
+    items = state.repository.list_items(task_id)
+    scheduling = state.repository.get_task_scheduling(task_id)
+    return {
+        "status": advanced.status.value if advanced is not None else None,
+        "queueState": scheduling.queue_state.value,
+        "missing": missing,
+        "items": [
+            {
+                "itemId": item.item_id,
+                "path": item.source_path,
+                "status": item.status.value,
+                "stage": item.stage,
+                "sourceExists": (state.managed.root / "source" / item.source_path).is_file(),
+            }
+            for item in items
+        ],
+        "executions": len(state.repository.list_manual_executions_for_task(task_id)),
+    }
+
+
 def seed_run_once_mixed_scope(state: AppState, *, conflict=True) -> dict[str, object]:
     """Create and index two recognized sources for the native mixed-recovery run."""
 
@@ -5174,6 +5242,14 @@ def application(environ, start_response):
             query = urllib.parse.parse_qs(str(environ.get("QUERY_STRING", "")))
             document = run_run_once_two_failure_worker(
                 STATE, execution_id=(query.get("executionId") or [""])[0]
+            )
+        elif path == "/__harness__/seed-metadata-continuation-scope" and method == "POST":
+            query = urllib.parse.parse_qs(str(environ.get("QUERY_STRING", "")))
+            document = seed_metadata_continuation_scope(STATE, (query.get("scope") or [""])[0])
+        elif path == "/__harness__/run-metadata-continuation-worker" and method == "POST":
+            query = urllib.parse.parse_qs(str(environ.get("QUERY_STRING", "")))
+            document = run_metadata_continuation_worker(
+                STATE, (query.get("taskId") or [""])[0], (query.get("mode") or [""])[0]
             )
         elif path == "/__harness__/seed-run-once-mixed-scope" and method == "POST":
             query = urllib.parse.parse_qs(str(environ.get("QUERY_STRING", "")))

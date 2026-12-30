@@ -287,6 +287,7 @@ const REFUSAL_REASON_LABELS: Readonly<Record<string, string>> = {
   authority_required: "需要重新明确执行授权",
   storage_unavailable: "目标存储当前不可用",
   replay_not_offered: "已结束的条目不再提供重放",
+  task_flow_ended: "任务已结束，原计划不可再确认",
 };
 
 function ResultAttemptDetails({

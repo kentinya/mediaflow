@@ -26,7 +26,7 @@ from mediaflow.domain.manual_recovery import (
     ManualRecoveryPreparation,
     ManualRecoveryPreparationStatus,
 )
-from mediaflow.domain.task_persistence import TaskItemStatus
+from mediaflow.domain.task_persistence import SETTLED_TASK_FLOW_STATUSES, TaskItemStatus
 
 #: Prefix that marks a *synthetic* same-page summary of a kernel-managed Task's
 #: own linked Files preparation.  It is not a persisted
@@ -307,6 +307,10 @@ class ManualRecoveryContinuationService:
 
         return None
 
+    def _task_flow_ended(self, task_id: str) -> bool:
+        task = self._repository.get_task(task_id)
+        return task is not None and task.status in SETTLED_TASK_FLOW_STATUSES
+
     def native_preparation_summary(
         self, source_task_id: str, source_item_id: str
     ) -> dict[str, object] | None:
@@ -375,7 +379,9 @@ class ManualRecoveryContinuationService:
             # execution.  A plain initial confirmation, a source still waiting on
             # another problem, or settled history is therefore never published as
             # a recovery summary.
-            if item.status is not TaskItemStatus.WAITING_CONFIRM:
+            if item.status is not TaskItemStatus.WAITING_CONFIRM or self._task_flow_ended(
+                source_task_id
+            ):
                 return None
             problem_reader = getattr(self._repository, "has_current_four_type_problem", None)
             has_problem = callable(problem_reader) and problem_reader(source_item_id)
@@ -433,7 +439,10 @@ class ManualRecoveryContinuationService:
         preview = preview_getter(preparation.preview_id)
         if preview is None:
             return None
-        if execution is None and item.status is not TaskItemStatus.WAITING_CONFIRM:
+        if execution is None and (
+            item.status is not TaskItemStatus.WAITING_CONFIRM
+            or self._task_flow_ended(source_task_id)
+        ):
             # A summary is only the operator's confirmable boundary while this
             # exact source is parked at its own plan summary.  A decided item
             # whose analysis has not run yet, a processing execution or settled
@@ -801,6 +810,10 @@ class ManualRecoveryContinuationService:
         )
         if preparation is None:
             return self.native_preparation_summary(source_task_id, source_item_id)
+        if preparation.status is ManualRecoveryPreparationStatus.PREPARED and self._task_flow_ended(
+            source_task_id
+        ):
+            return None
         value = preparation.document()
         value["hasExecutionAuthority"] = False
         if (

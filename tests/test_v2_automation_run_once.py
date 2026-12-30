@@ -2255,6 +2255,179 @@ class RunOnceApiTests(unittest.TestCase):
             self.assertEqual(1, page["total"])
             self.assertEqual([], value.source.mutations)
 
+    def test_metadata_plans_are_history_only_after_continuation_source_failure(self):
+        from mediaflow.application.strategy_test import SyntheticMetadataProvider
+        from mediaflow.domain.metadata import MediaCandidate, MediaType
+        from mediaflow.domain.task_persistence import TaskItemStatus
+
+        for episode in range(2, 11):
+            self.media(f"{episode:02}/Invasion.2021.S01E{episode:02}.mkv")
+        self.media("Broken.2003.mkv")
+
+        class Provider(SyntheticMetadataProvider):
+            def search_tv(self, query, policy=None, **kwargs):
+                if query.title_candidate == "Broken":
+                    raise OSError("fixture provider unavailable")
+                return super().search_tv(query, policy, **kwargs)
+
+        provider = Provider(
+            tuple(
+                MediaCandidate("tmdb", str(i), MediaType.TV, "Invasion", year=2021)
+                for i in (101, 102)
+            ),
+            episodes=tuple(range(2, 11)),
+        )
+
+        def tv_recognition(document):
+            movie, tv, *_ = document["recognitionConfigurations"]
+            tv["matches"], movie["matches"] = movie["matches"], []
+
+        self.change_document = tv_recognition
+        with self.journey() as value:
+
+            def get(path):
+                status, body = self.request(value, "GET", path)
+                self.assertEqual(200, status, body)
+                return body
+
+            def prepare(request_id):
+                status, admission = self.admit(value, request_id)
+                self.assertEqual(202, status, admission)
+                task = self.execute(value, provider=provider)
+                self.assertEqual("running", task.status.value)
+                items = value.repository.list_items(task.task_id)
+                waiting = [item for item in items if item.status is TaskItemStatus.WAITING_METADATA]
+                self.assertEqual(9, len(waiting), items)
+                self.assertGreaterEqual(
+                    sum(item.status is TaskItemStatus.FAILED for item in items), 1
+                )
+                for item in waiting:
+                    recovery = f"/api/tasks/{task.task_id}/items/{item.item_id}/recovery"
+                    status, saved = self.request(
+                        value,
+                        "POST",
+                        f"{recovery}/decision",
+                        {
+                            "kind": "metadata",
+                            "candidateRank": 1,
+                            "expectedCheckpointVersion": get(recovery)["checkpoint"][
+                                "checkpoint_version"
+                            ],
+                        },
+                    )
+                    self.assertEqual(200, status, saved)
+                status, continued = self.request(
+                    value,
+                    "POST",
+                    f"{recovery}/continue",
+                    {"expectedCheckpointVersion": saved["checkpoint"]["checkpoint_version"]},
+                )
+                self.assertEqual(202, status, continued)
+                return task.task_id, waiting
+
+            ended, waited = prepare("ended-metadata")
+            missing_file = self.source_root / waited[-1].source_path
+            missing_file.unlink()
+            stopped = self.execute(value, provider=provider)
+            self.assertEqual(ended, stopped.task_id)
+            self.assertEqual("failed", stopped.status.value)
+            self.assertIn("source_unavailable", value.repository.get_task(ended).error)
+            self.assertEqual(
+                "settled", value.repository.get_task_scheduling(ended).queue_state.value
+            )
+            self.media(waited[-1].source_path)
+            self.media("live/Broken.2003.mkv")
+
+            live, _ = prepare("live-metadata")
+            current = self.execute(value, provider=provider)
+            self.assertEqual(live, current.task_id)
+            self.assertEqual("running", current.status.value)
+            self.assertEqual(
+                "waiting_human", value.repository.get_task_scheduling(live).queue_state.value
+            )
+
+            for task_id, expired, count in ((ended, True, 8), (live, False, 9)):
+                run = f"/api/operations/runs/{task_id}"
+                overview = get(run)
+                rows = get(f"{run}/items")["items"]
+                self.assertFalse(value.repository.list_manual_executions_for_task(task_id))
+                self.assertEqual("failed" if expired else "running", overview["status"])
+                self.assertEqual([] if expired else ["metadata"], overview["problem_types"])
+                self.assertEqual(
+                    0 if expired else count,
+                    get(f"{run}/problem-items?problem=metadata")["matching_total"],
+                )
+                planned = [row for row in rows if row["stage"] == "continuation_planned"]
+                self.assertEqual(count, len(planned))
+                for row in planned:
+                    self.assertEqual("waiting_confirm", row["status"])
+                    self.assertEqual(expired, row["checkpoint"].get("confirmation_expired", False))
+                    item_id = row["item_id"]
+                    evidence = get(f"{run}/items/{item_id}")
+                    recovery = get(f"/api/tasks/{task_id}/items/{item_id}/recovery")
+                    self.assertEqual(
+                        expired, evidence["checkpoint"].get("confirmation_expired", False)
+                    )
+                    self.assertEqual(
+                        "technical_history" if expired else "business_problem",
+                        evidence["recoveryKind"],
+                    )
+                    self.assertEqual(not expired, recovery["manualRecoveryAnalysisReady"])
+                    if expired:
+                        self.assertEqual([], evidence["checkpoint"]["permitted_action_ids"])
+                        self.assertIsNone(recovery["manualRecoveryPreparation"])
+                        self.assertIsNotNone(
+                            evidence["planEvidence"]["plan"]["analysis"]["metadata"]
+                        )
+                        self.assertEqual(
+                            "resolved",
+                            value.repository.get_metadata_review_for_item(item_id).status.value,
+                        )
+                        self.assertEqual(
+                            "prepared",
+                            value.repository.get_current_manual_recovery_preparation(
+                                task_id, item_id
+                            ).status.value,
+                        )
+                    else:
+                        self.assertEqual(
+                            "prepared", recovery["manualRecoveryPreparation"]["status"]
+                        )
+
+            failed_items = get(f"/api/operations/runs/{ended}/items")["items"]
+            failed_source = next(
+                row for row in failed_items if row["source_path"] == waited[-1].source_path
+            )
+            self.assertEqual("source_unavailable", failed_source["failure"]["category"])
+
+            attention = get("/api/operations/runs?view=attention")
+            self.assertEqual([live], [row["run_id"] for row in attention["items"]])
+            self.assertEqual(1, attention["summary"]["problem_tasks"]["metadata"])
+            self.assertEqual(9, attention["summary"]["problem_files"]["metadata"])
+            files = get("/api/operations/problem-items?problem=metadata")
+            self.assertEqual((9, 1), (files["problem_file_total"], files["task_total"]))
+            self.assertEqual({live}, {row["run"]["run_id"] for row in files["items"]})
+
+            prepared = value.repository.get_current_manual_recovery_preparation(
+                ended, waited[0].item_id
+            )
+            preview = value.repository.get_manual_preview(prepared.preview_id)
+            status, refused = self.request(
+                value,
+                "POST",
+                f"/api/operations/organize/previews/{preview.preview_id}/execute",
+                {
+                    "preparationId": prepared.preparation_id,
+                    "itemIds": [preview.items[0].item_id],
+                    "confirmation": True,
+                    "expectedIntentVersion": preview.intent_version,
+                },
+            )
+            self.assertEqual(409, status, refused)
+            self.assertEqual("stale_checkpoint", refused["error"]["code"], refused)
+            self.assertFalse(value.repository.list_manual_executions_for_task(ended))
+            self.assertEqual([], value.source.mutations + value.target.mutations)
+
     def test_recognition_decision_continues_analysis_summary_and_execution_on_one_task(self):
         """Task47.3: the automatic Task's saved decision completes its own journey.
 

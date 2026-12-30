@@ -51,6 +51,7 @@ from mediaflow.infrastructure.sqlite_run_queries import (
     run_query_clauses,
     run_query_sql,
     summary_step_owed_sql,
+    task_flow_unfinished_sql,
     verified_recovery_follow_up_sql,
 )
 from mediaflow.infrastructure.sqlite_runtime_schema import (
@@ -1994,10 +1995,12 @@ class SQLiteOperationsReadRepository:
                             WHERE lineage_request.item_id = lineage_item.item_id
                               AND lineage_request.status = 'pending')
                     OR ({summary_step_owed_sql("lineage_item")})
-                    OR EXISTS (SELECT 1 FROM manual_recovery_preparations lineage_prep
-                               WHERE lineage_prep.status = 'prepared'
-                                 AND lineage_prep.source_item_id = lineage_item.item_id
-                                 AND lineage_prep.source_task_id = lineage_item.task_id)
+                    OR ({task_flow_unfinished_sql("lineage_item")} AND EXISTS (
+                        SELECT 1 FROM manual_recovery_preparations lineage_prep
+                        WHERE lineage_prep.status = 'prepared' AND lineage_prep.current = 1
+                          AND lineage_prep.source_item_id = lineage_item.item_id
+                          AND lineage_prep.source_task_id = lineage_item.task_id
+                    ))
                     OR EXISTS (
                         SELECT 1 FROM manual_execution_items lineage_execution_item
                         JOIN manual_executions lineage_execution
@@ -2032,8 +2035,9 @@ class SQLiteOperationsReadRepository:
             return False
         with self._lock:
             row = self._connection.execute(
-                """SELECT 1 FROM task_items decided_item
+                f"""SELECT 1 FROM task_items decided_item
                 WHERE decided_item.item_id = ? AND decided_item.status = ?
+                  AND {task_flow_unfinished_sql("decided_item")}
                   AND (
                     EXISTS (SELECT 1 FROM recognition_reviews decision
                             WHERE decision.item_id = decided_item.item_id

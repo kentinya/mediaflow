@@ -892,6 +892,23 @@ class TaskCenterRoutes:
             execution_document = execution_reader(task_id, item.item_id)
             if isinstance(execution_document, dict):
                 plan_evidence = manual_execution_plan_evidence_operator(execution_document)
+        if plan_evidence is None and checkpoint.confirmation_expired and item.plan_id:
+            # The unsubmitted continuation has an exact persisted Preview,
+            # but no execution row. Read its plan as evidence, not a summary
+            # that can still admit work.
+            preparation = repository.get_current_manual_recovery_preparation(task_id, item_id)
+            if preparation is not None:
+                preview = repository.get_manual_preview(preparation.preview_id)
+                if preview is not None:
+                    for entry in preview.items:
+                        if (
+                            isinstance(entry.plan, dict)
+                            and entry.plan.get("planId") == item.plan_id
+                        ):
+                            plan_evidence = manual_execution_plan_evidence_operator(
+                                {"preview_id": preview.preview_id, "plan": entry.plan}
+                            )
+                            break
         logs = []
         plan_id = item.plan_id
         log_reader = getattr(repository, "list_operational_logs_for_plan", None)

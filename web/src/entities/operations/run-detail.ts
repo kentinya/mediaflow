@@ -661,6 +661,7 @@ export interface RunItemCheckpoint {
   readonly status: string;
   readonly stage: string;
   readonly rawStage: string;
+  readonly confirmationExpired: boolean;
   readonly planId: string | null;
   readonly snapshotId: string | null;
   readonly snapshotResolvable: boolean;
@@ -816,6 +817,7 @@ function normalizeCheckpoint(payload: unknown): RunItemCheckpoint {
     status: text(source, "status"),
     stage: text(source, "stage"),
     rawStage: text(source, "raw_stage"),
+    confirmationExpired: nullableFlag(source, "confirmation_expired") ?? false,
     planId: optionalText(source, "plan_id"),
     snapshotId: optionalText(configuration, "snapshot_id"),
     snapshotResolvable: flag(configuration, "resolvable"),

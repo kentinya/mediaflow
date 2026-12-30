@@ -153,6 +153,7 @@ export interface TaskItemCheckpoint {
   readonly status: string;
   readonly stage: string;
   readonly rawStage: string;
+  readonly confirmationExpired?: boolean;
   readonly blockerKind: string | null;
   readonly blockerId: string | null;
   readonly effectCertainty: string;
@@ -403,6 +404,10 @@ function normalizeTaskItemCheckpoint(
     status: text(source, "status"),
     stage: text(source, "stage"),
     rawStage: text(source, "raw_stage"),
+    confirmationExpired: normalizeBoolean(
+      source["confirmation_expired"] ?? false,
+      "checkpoint.confirmation_expired",
+    ),
     blockerKind: optionalText(source, "blocker_kind"),
     blockerId: optionalText(source, "blocker_id"),
     effectCertainty: text(source, "effect_certainty"),

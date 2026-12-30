@@ -23,7 +23,11 @@ from mediaflow.domain.processing_checkpoint import (
     ProcessingCheckpointContext,
     RetrySafety,
 )
-from mediaflow.domain.task_persistence import TaskItemStatus, require_retryable_task_command
+from mediaflow.domain.task_persistence import (
+    SETTLED_TASK_FLOW_STATUSES,
+    TaskItemStatus,
+    require_retryable_task_command,
+)
 
 _RAW_STAGE_MAP: dict[str, CheckpointStage] = {
     "pipeline": CheckpointStage.SCANNING,
@@ -382,7 +386,11 @@ class ProcessingCheckpointService:
         completed = latest.completed_operations if latest else ()
         uncertain = latest.uncertain_effects if latest else ()
         error_category = _error_category(item_status, item.stage, latest, failure)
-        blocker = _select_blocker(item_status, blockers)
+        confirmation_expired = (
+            item.status is TaskItemStatus.WAITING_CONFIRM
+            and task.status in SETTLED_TASK_FLOW_STATUSES
+        )
+        blocker = None if confirmation_expired else _select_blocker(item_status, blockers)
         configuration = self._configuration(
             task.configuration_snapshot_id, task.configuration_snapshot_digest
         )
@@ -411,6 +419,8 @@ class ProcessingCheckpointService:
                 "recovery_completed: the exact confirmed item has a verified successful effect; "
                 "inspect its linked result"
             )
+        if confirmation_expired:
+            retry_safety, actions, refusal = RetrySafety.UNSAFE, (), "task_flow_ended"
         library_kind, library_id = split_library_identity(item.resource_library_id)
         payload = {
             "task_id": item.task_id,
@@ -460,6 +470,9 @@ class ProcessingCheckpointService:
             # state is byte-identical.  Removing the key (not the value) would
             # silently invalidate every surviving pinned confirmation.
             "recovery_continuation": None,
+            # Ended work must not accept a previously issued confirmation.
+            # Keep the version of every still-eligible checkpoint unchanged.
+            **({"confirmation_expired": True} if confirmation_expired else {}),
             "failure": failure.document() if failure else None,
         }
         checkpoint_version = hashlib.sha256(
@@ -495,6 +508,7 @@ class ProcessingCheckpointService:
             checkpoint_version=checkpoint_version,
             updated_at=item.updated_at,
             failure=failure,
+            confirmation_expired=confirmation_expired,
         )
 
     def _configuration(

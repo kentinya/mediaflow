@@ -216,6 +216,7 @@ class ProcessingCheckpoint:
     checkpoint_version: str
     updated_at: datetime
     failure: FailureExplanation | None = None
+    confirmation_expired: bool = False
 
     @property
     def permitted_action_ids(self) -> tuple[str, ...]:
@@ -235,6 +236,7 @@ class ProcessingCheckpoint:
             "status": self.status,
             "stage": self.stage.value,
             "raw_stage": self.raw_stage,
+            **({"confirmation_expired": True} if self.confirmation_expired else {}),
             "blocker_kind": self.blocker.kind if self.blocker else None,
             "blocker_id": self.blocker.blocker_id if self.blocker else None,
             "effect_certainty": self.effect_certainty.value,
@@ -272,6 +274,7 @@ class ProcessingCheckpoint:
             },
             "latest_result": result,
             "prior_results": [self._result_document(value) for value in self.prior_results],
+            **({"confirmation_expired": True} if self.confirmation_expired else {}),
             "blockers": [self._blocker_document(value) for value in self.blockers],
             "blocker": self._blocker_document(self.blocker) if self.blocker else None,
             "audits": [

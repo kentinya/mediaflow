@@ -55,6 +55,9 @@ export function itemOutcome(
   readonly text: string;
   readonly tone: "normal" | "warning" | "error";
 } {
+  if (evidence.checkpoint.confirmationExpired) {
+    return { text: "未执行", tone: "normal" };
+  }
   const certainty = evidence.checkpoint.effectCertainty;
   const resultOwing = RESULT_OWING_ITEM_STATUSES.has(status);
   if (missingResult) {
@@ -98,6 +101,9 @@ export function itemRowReading(
   readonly disposition: string;
   readonly tone: "normal" | "warning" | "error" | "muted";
 } {
+  if (item.checkpoint?.confirmationExpired) {
+    return { disposition: "未执行", tone: "muted" };
+  }
   const status = item.status;
   if (item.missingResult === true && RESULT_OWING_ITEM_STATUSES.has(status)) {
     return {

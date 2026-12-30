@@ -60,15 +60,19 @@ async function runOnceState(
   return (await response.json()) as RunOnceState;
 }
 
-async function publishRunOnceDefinition(page: Page): Promise<string> {
+async function publishRunOnceDefinition(
+  page: Page,
+  name = "Task flow harness",
+  scope = "电影",
+): Promise<string> {
   await connectOn(page, "/operations/automation/lifecycle");
   await expect(
     page.getByRole("heading", { name: "新建自动化任务" }),
   ).toBeVisible();
-  await page.getByLabel(/任务名称/).fill("Task flow harness");
+  await page.getByLabel(/任务名称/).fill(name);
   await page.getByLabel(/资源库/).selectOption({ index: 1 });
   await page.getByLabel("来源范围").selectOption("subdirectory");
-  await page.getByLabel("来源子目录").fill("电影");
+  await page.getByLabel("来源子目录").fill(scope);
   await page.getByRole("button", { name: "创建任务" }).click();
   await expect(page.locator(".mf-automation-success-toast")).toContainText(
     "已创建",
@@ -82,14 +86,12 @@ async function publishRunOnceDefinition(page: Page): Promise<string> {
   const state = (await response.json()) as {
     definitions: Array<{ id: string; name: string }>;
   };
-  const created = state.definitions.find(
-    (item) => item.name === "Task flow harness",
-  );
+  const created = state.definitions.find((item) => item.name === name);
   if (!created)
     throw new Error("created definition missing from harness state");
   DEFINITION_ID = created.id;
   await connectOn(page, "/operations/automation");
-  const row = page.getByRole("row").filter({ hasText: "Task flow harness" });
+  const row = page.getByRole("row").filter({ hasText: name });
   const admission = page.waitForResponse(
     (response) =>
       response.request().method() === "POST" &&
@@ -535,3 +537,154 @@ test("an acknowledged cancellation is its own flow outcome in the Task Center", 
   expect(cancelledPage.total).toBe(1);
   expect(cancelledPage.items[0].task_id).toBe(state.taskId);
 });
+
+test("ended continuation plans stay readable without entering the Task Center to-do", async ({
+  page,
+}, testInfo) => {
+  test.setTimeout(60_000);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const auth = { Origin: BASE };
+  const post = async (url: string, data?: object) => {
+    const response = await page.request.post(url, { data, headers: auth });
+    expect(response.ok(), await response.text()).toBe(true);
+    return response.json();
+  };
+  const get = async (url: string) => {
+    const response = await page.request.get(url);
+    expect(response.ok(), await response.text()).toBe(true);
+    return response.json();
+  };
+  const plans = async (name: string, expired: boolean) => {
+    const scope = `EpisodeProbe/${name}`;
+    await post(`/__harness__/seed-metadata-continuation-scope?scope=${scope}`);
+    const taskId = await publishRunOnceDefinition(page, name, scope);
+    const worker = `/__harness__/run-metadata-continuation-worker?taskId=${taskId}`;
+    const first = await post(worker);
+    const waiting = (first.items as ContinuationFixtureItem[]).filter(
+      (item) => item.status === "waiting_metadata",
+    );
+    expect(waiting).toHaveLength(9);
+    let decision: { path: string; version: string } | undefined;
+    for (const item of waiting) {
+      const path = `/api/tasks/${taskId}/items/${item.itemId}/recovery`;
+      const detail = await get(path);
+      const saved = await post(`${path}/decision`, {
+        kind: "metadata",
+        candidateRank: 1,
+        expectedCheckpointVersion: detail.checkpoint.checkpoint_version,
+      });
+      decision = { path, version: saved.checkpoint.checkpoint_version };
+    }
+    if (decision === undefined) throw new Error("no saved decision");
+    await post(`${decision.path}/continue`, {
+      expectedCheckpointVersion: decision.version,
+    });
+    const analyzed = await post(
+      `${worker}&mode=${expired ? "expire" : "live"}`,
+    );
+    expect(analyzed.status).toBe(expired ? "failed" : "running");
+    expect(analyzed.queueState).toBe(expired ? "settled" : "waiting_human");
+    expect(analyzed.executions).toBe(0);
+    const items: ContinuationFixtureItem[] = analyzed.items;
+    const planned = items.filter(
+      (item) => item.stage === "continuation_planned",
+    );
+    expect(planned).toHaveLength(expired ? 8 : 9);
+    expect(
+      planned.every(
+        (item) => item.sourceExists && item.status === "waiting_confirm",
+      ),
+    ).toBe(true);
+    expect(items.filter((item) => item.status === "failed")).toHaveLength(1);
+    return { taskId, planned, missing: analyzed.missing as string | null };
+  };
+
+  const ended = await plans("ExpiredSummary", true);
+  const live = await plans("LiveSummary", false);
+  await page.goto("/operations");
+  const row = (name: string) =>
+    page.getByRole("table").getByRole("row").filter({ hasText: name });
+  const endedRow = row("ExpiredSummary");
+  await expect(endedRow.getByText("失败", { exact: true })).toBeVisible();
+  await expect(endedRow.getByText("元数据问题")).toHaveCount(0);
+  await expect(row("LiveSummary").getByText("元数据问题")).toBeVisible();
+
+  await endedRow.getByRole("button", { name: /ExpiredSummary/ }).click();
+  const detail = page.getByRole("dialog", { name: "运行详情" });
+  await expect(
+    detail.getByRole("button", { name: /未执行；查看证据/ }),
+  ).toHaveCount(8);
+  await expect(
+    detail.getByRole("button", { name: /待确认；查看证据/ }),
+  ).toHaveCount(0);
+  if (ended.missing === null) throw new Error("no failed source");
+  await detail
+    .getByRole("button", { name: new RegExp(ended.missing.split("/").at(-1)!) })
+    .click();
+  await expect(detail.getByText("来源文件未通过校验。")).toBeVisible();
+  await detail
+    .getByRole("button", { name: /未执行；查看证据/ })
+    .first()
+    .click();
+  const expiredNotice = detail.getByText("任务已结束，原计划不可再确认。");
+  await expect(expiredNotice).toBeVisible();
+  await expect(detail.getByText("原计划目标", { exact: true })).toBeVisible();
+  const basis = detail.getByText("处理依据", { exact: true });
+  await basis.click();
+  await expect(detail.getByText(/TMDB.*Invasion.*2021/i).first()).toBeVisible();
+  await basis.click();
+  await expect(
+    detail.getByRole("button", { name: /继续整理|确认整理/ }),
+  ).toHaveCount(0);
+  await expiredNotice.scrollIntoViewIfNeeded();
+  await testInfo.attach("ended-desktop", {
+    body: await page.screenshot(),
+    contentType: "image/png",
+  });
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(expiredNotice).toBeVisible();
+  await expiredNotice.scrollIntoViewIfNeeded();
+  await testInfo.attach("ended-narrow", {
+    body: await page.screenshot(),
+    contentType: "image/png",
+  });
+  await detail.getByRole("button", { name: "关闭详情" }).click();
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.getByRole("button", { name: "需要处理", exact: true }).click();
+  const inbox = page.getByRole("region", { name: "问题文件" });
+  await expect(inbox.getByText(/LiveSummary/).first()).toBeVisible();
+  await expect(inbox.getByText(/ExpiredSummary/)).toHaveCount(0);
+  const attention = await get("/api/operations/problem-items?problem=metadata");
+  expect(
+    attention.items.filter(
+      (row: { run: { run_id: string } }) => row.run.run_id === ended.taskId,
+    ),
+  ).toHaveLength(0);
+  expect(
+    attention.items.filter(
+      (row: { run: { run_id: string } }) => row.run.run_id === live.taskId,
+    ),
+  ).toHaveLength(9);
+
+  const liveFile = live.planned[0].path.split("/").at(-1)!;
+  await inbox
+    .getByRole("button", { name: new RegExp(liveFile) })
+    .first()
+    .click();
+  const confirm = detail.getByRole("button", { name: /确认继续整理 1 项/ });
+  await expect(confirm).toBeEnabled();
+  await confirm.scrollIntoViewIfNeeded();
+  await testInfo.attach("live-confirmation", {
+    body: await page.screenshot(),
+    contentType: "image/png",
+  });
+});
+
+interface ContinuationFixtureItem {
+  readonly itemId: string;
+  readonly path: string;
+  readonly status: string;
+  readonly stage: string;
+  readonly sourceExists: boolean;
+}

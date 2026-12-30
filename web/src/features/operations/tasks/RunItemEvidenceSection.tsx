@@ -179,6 +179,7 @@ export function RunItemEvidenceSection({
               (item.status === "processing" && item.stage === "organizing"));
           const awaitingDecisionEvidence =
             !admittedFile &&
+            !checkpoint.confirmationExpired &&
             !READ_ONLY_OUTCOME_ITEM_STATUSES.has(item.status) &&
             (isRecoveryActionKind(evidence.recoveryKind) ||
               checkpoint.blockerKind !== null);
@@ -304,6 +305,9 @@ export function RunItemEvidenceSection({
                             ? "未生成可执行方案"
                             : (fileResult ?? outcome.text)}
                         </span>
+                        {checkpoint.confirmationExpired && (
+                          <p>任务已结束，原计划不可再确认。</p>
+                        )}
                         {missingEpisodeFields ? (
                           <>
                             <p>{failure.message} 本次未执行文件操作。</p>
@@ -322,7 +326,11 @@ export function RunItemEvidenceSection({
                     </div>
                     {target !== null && (
                       <div>
-                        <dt>目标</dt>
+                        <dt>
+                          {checkpoint.confirmationExpired
+                            ? "原计划目标"
+                            : "目标"}
+                        </dt>
                         <dd className="mf-exact-identity">
                           {targetStorage === null
                             ? target
@@ -330,7 +338,7 @@ export function RunItemEvidenceSection({
                         </dd>
                       </div>
                     )}
-                    {operation != null && (
+                    {operation != null && !checkpoint.confirmationExpired && (
                       <div>
                         <dt>操作与影响</dt>
                         <dd>
