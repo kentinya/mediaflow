@@ -487,7 +487,7 @@ describe("Operations run inventory landing", () => {
     const progressHeaders = ["任务", "处理进度", "状态", "触发方式 / 创建时间"];
     expect(headers()).toEqual(progressHeaders);
     expect(within(table).queryByText("分析媒体")).toBeNull();
-    expect(within(table).getByRole("cell", { name: "2 / 4 项" })).toBeVisible();
+    expect(within(table).getByRole("cell", { name: "2 / 4" })).toBeVisible();
 
     await user.click(within(views).getByRole("button", { name: "需要处理" }));
     expect(screen.queryByRole("group", { name: "问题类型" })).toBeNull();
@@ -525,7 +525,7 @@ describe("Operations run inventory landing", () => {
     const table = within(
       await screen.findByRole("table", { name: "运行清单" }),
     );
-    expect(await table.findByRole("cell", { name: "7 项" })).toBeVisible();
+    expect(await table.findByRole("cell", { name: /^7$/ })).toBeVisible();
     expect(table.queryByText("已处理 7 个文件")).not.toBeInTheDocument();
     const queued = within(table.getByRole("cell", { name: "等待开始" }));
     expect(queued.getByText("—")).toBeVisible();

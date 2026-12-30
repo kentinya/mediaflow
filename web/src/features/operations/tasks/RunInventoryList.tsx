@@ -136,7 +136,7 @@ function RunInventoryProgress({ run }: { readonly run: RunSummary }) {
       ) : (
         <>
           <span className="mf-run-list-progress-count">{settled}</span>
-          {total === null ? " 项" : ` / ${total} 项`}
+          {total !== null && ` / ${total}`}
         </>
       )}
     </span>

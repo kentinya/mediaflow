@@ -388,12 +388,12 @@ test("Task Center keeps real Run once progress readable before the total is know
   const progress = detail.getByRole("region", { name: "处理进度" });
   try {
     await expect(
-      row.getByRole("cell", { name: "1 项", exact: true }),
+      row.getByRole("cell", { name: "1", exact: true }),
     ).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath("running-list.png") });
     await page.setViewportSize({ width: 390, height: 844 });
     const compactRow = page.getByRole("listitem").filter({ has: task });
-    await expect(compactRow.locator("dd").first()).toHaveText("1 项");
+    await expect(compactRow.locator("dd").first()).toHaveText("1");
     await page.screenshot({
       path: testInfo.outputPath("running-list-narrow.png"),
     });
@@ -422,7 +422,7 @@ test("Task Center keeps real Run once progress readable before the total is know
   await detail.getByRole("button", { name: "关闭详情" }).click();
   await expect(
     page.getByRole("listitem").filter({ has: task }).locator("dd").first(),
-  ).toHaveText("2 / 2 项");
+  ).toHaveText("2 / 2");
   await expect(task).toBeFocused();
 });
 

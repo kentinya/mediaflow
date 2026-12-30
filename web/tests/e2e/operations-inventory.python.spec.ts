@@ -985,7 +985,7 @@ test("the inventory renders real producer runs with truthful labels", async ({
   });
   await expect(
     list.getByRole("listitem").filter({ has: opener }).locator("dd").first(),
-  ).toHaveText("4 / 6 项");
+  ).toHaveText("4 / 6");
   await opener.click();
   const detail = page.getByRole("dialog", { name: "运行详情" });
   await expect(
@@ -1568,7 +1568,7 @@ test("an indeterminate run states an unknown total instead of inventing one", as
   const runningRow = page
     .getByRole("row")
     .filter({ hasText: "进行中" })
-    .filter({ has: page.getByRole("cell", { name: "0 项", exact: true }) })
+    .filter({ has: page.getByRole("cell", { name: "0", exact: true }) })
     .first();
   await expect(runningRow).toBeVisible();
   await runningRow.getByRole("button").first().click();
@@ -3957,7 +3957,7 @@ test("the task inventory discovers new work and shows live progress", async ({
     .filter({ hasText: "Movies/Inventory Live Running" });
   await expect(runningRow).toHaveCount(1);
   await expect(runningRow.getByRole("cell").nth(2)).toHaveText("进行中");
-  await expect(runningRow.getByRole("cell").nth(1)).toHaveText("1 / 2 项");
+  await expect(runningRow.getByRole("cell").nth(1)).toHaveText("1 / 2");
 
   const beforeResponse = await request.get(`${BASE}/api/operations/runs`, {
     headers: { Authorization: `Bearer ${TOKEN}` },
