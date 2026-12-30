@@ -16,6 +16,7 @@ import {
 } from "@playwright/test";
 import { findAttentionEntry, TASK_CENTER_TAIL } from "./task-center-problems";
 import { accountForToken, submitSignIn } from "./auth";
+import { openOrganizingSource } from "./organizing-source";
 import {
   applyInventoryScrollViewport,
   captureKeyboardInventoryState,
@@ -859,34 +860,6 @@ async function runNativeRecoveryJourney(
   return seeded;
 }
 
-/**
- * Open ResourceLibrary Files and choose the organizing source there.
- *
- * Task46.3 RO-2: Files is the only normal entry for a new file-selection-based
- * organizing request.  The Task Center no longer offers a creation CTA, an
- * independent library picker or a discovery section, so every real organizing
- * journey in this spec begins here.
- */
-async function openOrganizingSource(
-  page: Page,
-  resourceLibraryId: string = "source",
-): Promise<void> {
-  // Files is the only entry that selects live files.  Navigating in-app keeps
-  // the authenticated shell, and the exact library is then chosen on the page's
-  // own library strip (never a second independent picker entry point).
-  await page.getByRole("link", { name: "Files", exact: true }).click();
-  await expect(page).toHaveURL(/\/resourcelib\/files/);
-  if (resourceLibraryId !== "") {
-    await page
-      .getByRole("button", { name: new RegExp(resourceLibraryId) })
-      .first()
-      .click();
-  }
-  // The library page no longer has an in-page directory tree; the live table
-  // is the browsing surface.
-  await expect(page.getByRole("table")).toBeVisible();
-}
-
 /** The server-reported run total rendered beside the bounded page. */
 /** The server-reported run total currently rendered beside the page. */
 async function currentRunTotal(page: Page): Promise<number> {
@@ -1188,10 +1161,25 @@ test("file evidence expands in place and honors reduced motion when reopened", a
   });
   const evidence = detail.getByRole("region", { name: "条目证据" });
   await page.evaluate(() => {
-    document.addEventListener("animationstart", function pauseExpansion(event) {
-      if (event.animationName !== "mf-run-item-expand") return;
-      document.removeEventListener("animationstart", pauseExpansion);
-      (event.target as HTMLElement).getAnimations()[0]?.pause();
+    document.addEventListener("transitionrun", function pauseExpansion(event) {
+      const panel = event.target;
+      if (
+        event.propertyName !== "grid-template-rows" ||
+        !(panel instanceof HTMLElement) ||
+        !panel.matches(".mf-run-item-evidence:not([inert])")
+      ) {
+        return;
+      }
+      const expansion = panel
+        .getAnimations()
+        .find(
+          (motion) =>
+            motion instanceof CSSTransition &&
+            motion.transitionProperty === event.propertyName,
+        );
+      if (expansion === undefined) return;
+      document.removeEventListener("transitionrun", pauseExpansion);
+      expansion.pause();
     });
   });
   await toggle.click();
@@ -1201,7 +1189,12 @@ test("file evidence expands in place and honors reduced motion when reopened", a
     expansion.evaluate((element) => {
       const animation = element
         .getAnimations()
-        .find((entry) => entry.playState === "paused");
+        .find(
+          (entry) =>
+            entry instanceof CSSTransition &&
+            entry.transitionProperty === "grid-template-rows" &&
+            entry.playState === "paused",
+        );
       if (!animation) return null;
       const duration = Number(animation.effect?.getTiming().duration);
       const heightAt = (progress: number) => {
@@ -5012,13 +5005,18 @@ test("[Task63.2] new Files work takes the published snapshot while admitted work
   };
   expect(await readTask(originalTask)).toMatchObject(pin);
 
+  // Later Worker journeys also load this Active snapshot. Keep the new
+  // adapter usable by placing its root inside the temporary harness directory.
+  const storageRoot = await mkdtemp(
+    join(storage.rootPath, "..", "task63-pin-storage-"),
+  );
   const saved = await request.post("/api/storages", {
     headers,
     data: {
       storageId: "task63-pin-storage",
       name: "新快照测试存储",
       type: "local",
-      rootPath: join(storage.rootPath, `missing-${crypto.randomUUID()}`),
+      rootPath: storageRoot,
       enabled: true,
       readOnly: false,
       options: {},

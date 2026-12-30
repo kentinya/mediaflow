@@ -5,6 +5,7 @@ import {
   type Page,
 } from "@playwright/test";
 import { accountForToken, submitSignIn } from "./auth";
+import { openOrganizingSource } from "./organizing-source";
 
 /**
  * Real-Python browser proof for Slice 47 RO-6: a recorded failed/partial
@@ -108,12 +109,7 @@ test("a recorded partial history warns, then the confirmed new organize takes ef
 
   await request.post(`${BASE}/__harness__/register-manual-worker`);
   await connect(page);
-  await page.getByRole("link", { name: "Files", exact: true }).click();
-  await expect(page).toHaveURL(/\/resourcelib\/files/);
-  await page
-    .getByRole("button", { name: /source/ })
-    .first()
-    .click();
+  await openOrganizingSource(page);
   await request.post(`${BASE}/__harness__/register-manual-worker`);
   await page.getByRole("checkbox", { name: `选择 ${FILE}` }).check();
   await page.getByRole("button", { name: "批量整理" }).click();
