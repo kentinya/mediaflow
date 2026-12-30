@@ -70,6 +70,17 @@
   font-variant-numeric: tabular-nums;
 }
 
+.mf-run-list-progress {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.mf-run-list-progress-count {
+  color: var(--ink);
+  font-weight: 600;
+}
+
 .mf-run-compact-pending {
   --mf-workspace-read-inset: 0px;
   align-items: center;

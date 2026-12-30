@@ -487,13 +487,49 @@ describe("Operations run inventory landing", () => {
     const progressHeaders = ["任务", "处理进度", "状态", "触发方式 / 创建时间"];
     expect(headers()).toEqual(progressHeaders);
     expect(within(table).queryByText("分析媒体")).toBeNull();
-    expect(within(table).getAllByText("2 / 4 项")).toHaveLength(1);
+    expect(within(table).getByRole("cell", { name: "2 / 4 项" })).toBeVisible();
 
     await user.click(within(views).getByRole("button", { name: "需要处理" }));
     expect(screen.queryByRole("group", { name: "问题类型" })).toBeNull();
     expect(
       await screen.findByRole("heading", { name: "当前没有问题文件" }),
     ).toBeVisible();
+  });
+
+  it("uses short progress counts and leaves queued or unavailable states distinct", async () => {
+    stubInventoryJourney(
+      pageDocument({
+        items: [
+          runDocument({ file_progress: { settled: 7, total: null } }),
+          runDocument({
+            run_id: "queued",
+            task_id: "queued",
+            source_scope: "Queued",
+            status: "pending",
+            file_progress: { settled: 0, total: null },
+          }),
+          runDocument({
+            run_id: "unknown-progress",
+            task_id: "unknown-progress",
+            source_scope: "Unknown progress",
+            file_progress: null,
+          }),
+        ],
+        total: 3,
+        status_counts: { running: 2, pending: 1 },
+      }),
+    );
+    authStore.setToken(TOKEN);
+    renderApp("/operations");
+
+    const table = within(
+      await screen.findByRole("table", { name: "运行清单" }),
+    );
+    expect(await table.findByRole("cell", { name: "7 项" })).toBeVisible();
+    expect(table.queryByText("已处理 7 个文件")).not.toBeInTheDocument();
+    const queued = within(table.getByRole("cell", { name: "等待开始" }));
+    expect(queued.getByText("—")).toBeVisible();
+    expect(table.getByRole("cell", { name: "不可用" })).toBeVisible();
   });
 
   it.each(["all", "attention"])(

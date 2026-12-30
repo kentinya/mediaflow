@@ -377,7 +377,9 @@ test("Task Center keeps real Run once progress readable before the total is know
   await page.getByRole("link", { name: "任务中心", exact: true }).click();
   const task = page.locator(`#mf-task-center-run-${taskId}`);
   const row = page.getByRole("row").filter({ has: task });
-  await expect(row.getByText("等待开始")).toBeVisible();
+  await expect(
+    row.getByRole("cell", { name: "等待开始" }).getByText("—"),
+  ).toBeVisible();
 
   const worker = page.request.post(
     `/__harness__/run-automation-run-once-worker?discoveryId=${taskId}&observeProgress=1`,
@@ -385,8 +387,17 @@ test("Task Center keeps real Run once progress readable before the total is know
   const detail = page.getByRole("dialog", { name: "运行详情" });
   const progress = detail.getByRole("region", { name: "处理进度" });
   try {
-    await expect(row.getByText("已处理 1 个文件")).toBeVisible();
+    await expect(
+      row.getByRole("cell", { name: "1 项", exact: true }),
+    ).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath("running-list.png") });
+    await page.setViewportSize({ width: 390, height: 844 });
+    const compactRow = page.getByRole("listitem").filter({ has: task });
+    await expect(compactRow.locator("dd").first()).toHaveText("1 项");
+    await page.screenshot({
+      path: testInfo.outputPath("running-list-narrow.png"),
+    });
+    await page.setViewportSize({ width: 1280, height: 720 });
     await task.click();
     await expect(progress.getByText("已处理 1 个文件")).toBeVisible();
     await expect(progress.getByText(/1 \/ 2|不可用/)).toHaveCount(0);
@@ -410,8 +421,8 @@ test("Task Center keeps real Run once progress readable before the total is know
   await expect(progress.getByText("2 / 2 个主文件")).toBeVisible();
   await detail.getByRole("button", { name: "关闭详情" }).click();
   await expect(
-    page.getByRole("listitem").filter({ has: task }).getByText("2 / 2 项"),
-  ).toBeVisible();
+    page.getByRole("listitem").filter({ has: task }).locator("dd").first(),
+  ).toHaveText("2 / 2 项");
   await expect(task).toBeFocused();
 });
 

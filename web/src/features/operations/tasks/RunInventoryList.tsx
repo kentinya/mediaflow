@@ -5,6 +5,7 @@ import {
   RUN_TRIGGER_LABELS,
   type PrimaryRunView,
   type RunInventoryPage,
+  type RunSummary,
 } from "../../../entities/operations/run";
 import type { RunInventoryRead } from "../../../shared/api/run-api";
 import { StatusBanner } from "../../../shared/ui/StatusBanner";
@@ -117,6 +118,31 @@ export function runInventoryEntryId(runId: string) {
   return `mf-task-center-run-${encodeURIComponent(runId)}`;
 }
 
+function RunInventoryProgress({ run }: { readonly run: RunSummary }) {
+  const progress = run.fileProgress;
+  if (progress === null) {
+    return <span className="mf-run-list-progress">不可用</span>;
+  }
+  const { settled, total } = progress;
+  const openLabel =
+    total === null ? openRunProgressLabel(settled, run.status) : undefined;
+  return (
+    <span className="mf-run-list-progress" title={openLabel}>
+      {total === null && settled === 0 && run.status === "pending" ? (
+        <>
+          <span aria-hidden="true">—</span>
+          <span className="mf-visually-hidden">{openLabel}</span>
+        </>
+      ) : (
+        <>
+          <span className="mf-run-list-progress-count">{settled}</span>
+          {total === null ? " 项" : ` / ${total} 项`}
+        </>
+      )}
+    </span>
+  );
+}
+
 function RunInventoryRows({
   page,
   pending,
@@ -188,13 +214,7 @@ function RunInventoryRows({
         )}
       </>
     );
-    const progress = run.fileProgress;
-    const result =
-      progress === null
-        ? "不可用"
-        : progress.total === null
-          ? openRunProgressLabel(progress.settled, run.status)
-          : `${progress.settled} / ${progress.total} 项`;
+    const result = <RunInventoryProgress run={run} />;
     const time = `${RUN_TRIGGER_LABELS[run.trigger]} · ${formatRunDateTime(run.createdAt)}`;
     if (compact) {
       return (

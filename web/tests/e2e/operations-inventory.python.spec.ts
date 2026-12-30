@@ -980,10 +980,12 @@ test("the inventory renders real producer runs with truthful labels", async ({
   const list = page.getByRole("list", { name: "运行清单" });
   await expect(list).toBeVisible();
   await expect(table).toHaveCount(0);
-  const opener = list.getByRole("button", {
+  const opener = page.getByRole("button", {
     name: `${RICH_RUN_SCOPE}，手动整理详情`,
   });
-  await expect(list.getByText("4 / 6 项", { exact: true })).toBeVisible();
+  await expect(
+    list.getByRole("listitem").filter({ has: opener }).locator("dd").first(),
+  ).toHaveText("4 / 6 项");
   await opener.click();
   const detail = page.getByRole("dialog", { name: "运行详情" });
   await expect(
@@ -1566,7 +1568,7 @@ test("an indeterminate run states an unknown total instead of inventing one", as
   const runningRow = page
     .getByRole("row")
     .filter({ hasText: "进行中" })
-    .filter({ hasText: "已处理 0 个文件" })
+    .filter({ has: page.getByRole("cell", { name: "0 项", exact: true }) })
     .first();
   await expect(runningRow).toBeVisible();
   await runningRow.getByRole("button").first().click();
