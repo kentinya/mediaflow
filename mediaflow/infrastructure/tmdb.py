@@ -5,7 +5,7 @@ import re
 import threading
 import time
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Protocol
 
 from mediaflow.application.metadata import MetadataCache, MetadataCacheKey
@@ -420,8 +420,34 @@ class TMDBProvider:
     ):
         return self._search("tv", query, policy, force_refresh)
 
+    def search_english(
+        self,
+        query: ParseResult,
+        media_type: MediaType,
+        policy: MetadataPolicy,
+        *,
+        force_refresh: bool = False,
+    ) -> tuple[MediaCandidate, ...] | None:
+        """Provide English title evidence only when the configured search is not English."""
+        language = policy.language or self._client.config.language
+        if language.lower().split("-", 1)[0] == "en":
+            return None
+        return self._search(
+            media_type.value,
+            query,
+            replace(policy, language="en-US"),
+            force_refresh,
+            first_page_only=True,
+        )
+
     def _search(
-        self, kind: str, query: ParseResult, policy: MetadataPolicy | None, force_refresh: bool
+        self,
+        kind: str,
+        query: ParseResult,
+        policy: MetadataPolicy | None,
+        force_refresh: bool,
+        *,
+        first_page_only: bool = False,
     ):
         policy = policy or MetadataPolicy("tmdb-default", self.provider_id)
         language, region = (
@@ -430,7 +456,7 @@ class TMDBProvider:
         )
         key = _key(
             self.provider_id,
-            f"search_{kind}",
+            f"search_{kind}_english_fallback" if first_page_only else f"search_{kind}",
             query=query.title_candidate,
             year=query.year,
             language=language,
@@ -440,10 +466,12 @@ class TMDBProvider:
             return cached
         results: list[MediaCandidate] = []
         year_filters = (
-            (query.year, None) if kind == "movie" and query.year is not None else (query.year,)
+            (query.year, None)
+            if kind == "movie" and query.year is not None and not first_page_only
+            else (query.year,)
         )
         for year_filter in year_filters:
-            for page in range(1, policy.max_search_pages + 1):
+            for page in range(1, 2 if first_page_only else policy.max_search_pages + 1):
                 params = {
                     "query": query.title_candidate,
                     "language": language,

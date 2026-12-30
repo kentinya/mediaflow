@@ -93,7 +93,7 @@ NOISE_PATTERN = re.compile(
 )
 CHANNEL_PATTERN = re.compile(r"(?<!\d)(2[ .]0|5[ .]1|7[ .]1)(?!\d)")
 FRAME_SIZE_PATTERN = re.compile(r"(?<!\d)\d{3,5} *[xX×] *\d{3,5}(?!\d)")
-_TECHNICAL_TAG_PATTERNS = (
+_TITLE_BOUNDARY_PATTERNS = (
     *(
         pattern
         for rules in (
@@ -103,7 +103,6 @@ _TECHNICAL_TAG_PATTERNS = (
             AUDIO_RULES,
             HDR_RULES,
             VERSION_RULES,
-            LANGUAGE_RULES,
         )
         for pattern, _ in rules
     ),
@@ -111,6 +110,7 @@ _TECHNICAL_TAG_PATTERNS = (
     FRAME_SIZE_PATTERN,
     NOISE_PATTERN,
 )
+_TECHNICAL_TAG_PATTERNS = (*_TITLE_BOUNDARY_PATTERNS, *(pattern for pattern, _ in LANGUAGE_RULES))
 STANDARD_EPISODE = re.compile(
     r"(?i)(?<![A-Za-z0-9])S(?P<season>\d{1,2})[ .-]*E(?P<first>\d{1,4})"
     r"(?P<extra>(?:[ .]*E\d{1,4})*)(?:[ ]*-[ ]*E?(?P<end>\d{1,6}))?"
@@ -138,12 +138,17 @@ _RELEASE_SITE_PREFIX = re.compile(
 _FILENAME_SEPARATORS = re.compile(r"[\s._\[\]{}()]+")
 _TITLE_BRACKET_PAIRS = dict(zip("[【(（［{", "]】)）］}", strict=True))
 _TITLE_BRACKET = re.compile(r"[\[\]【】()（）［］{}]")
+_SQUARE_CLOSERS = frozenset("]】］")
+# Match a disc label with the extra closer, alone or before a bracketed work and year.
+_DISC_RELEASE_PREFIX = re.compile(r"^\[[A-Z]{2,8}-[0-9]{2,4}\]\]+[\s._]*(?=\[[^\[\]]+\s+\d{4}\]|$)")
 _RELEASE_NOTE_SEPARATOR = re.compile(r"[\s._,，、+]+")
 _RELEASE_NOTE_TOKEN = re.compile(
-    r"(?:国版|港版|台版|日版|美版)?(?:新索|蓝光)?原盘"
-    r"|(?:上译|央视)?国配|(?:国语|普通话|粤语)配音|粤配|国粤双语"
-    r"|中字|中英双字|(?:中文|中英|简中|繁中|简体|繁体|双语|无)字幕"
+    r"(?:国版|港版|台版|日版|美版)?(?:新索|蓝光)?原盘(?:中字)?"
+    r"|(?:上译|央视)?国配|(?:国语|普通话|粤语)配音|粤配|国(?:台)?粤配|国粤双语"
+    r"|(?:原生|简体|繁体)?中字|中英双字"
+    r"|(?:(?:中文|中英|简英|繁英|简中|繁中|简体|繁体|无)(?:双语)?|双语)字幕"
 )
+_RELEASE_NOTE_QUALIFIER = re.compile(r"DIY|4K|UHD|2160p|1080[pi]", re.IGNORECASE)
 
 
 class FilenameNormalizer:
@@ -193,54 +198,45 @@ class FilenameParser:
 
     def _parse_text(self, original: str, stem: str, extension: str) -> ParseResult:
         normalized = FilenameNormalizer.normalize(stem)
+        title_stem = _without_release_notes(stem)
+        title_text = FilenameNormalizer.normalize(title_stem)
         warnings: list[ParseWarning] = []
         evidence: list[ParseEvidence] = []
-        episode = self._episode(normalized)
+        episode = self._episode(title_text)
         warnings.extend(episode.warnings)
-        if MALFORMED_EPISODE.search(normalized):
+        if MALFORMED_EPISODE.search(title_text):
             warnings.append(
                 ParseWarning(ParseWarningCode.MALFORMED_EPISODE, "malformed episode marker")
             )
 
-        year, year_span, year_candidates = self._year(normalized)
+        year, year_span, year_candidates = self._year(title_text)
         if len(year_candidates) > 1:
             warnings.append(
                 ParseWarning(ParseWarningCode.MULTIPLE_YEAR_CANDIDATES, "multiple filename years")
             )
-        resolution, resolution_match = _first_rule(normalized, RESOLUTION_RULES)
-        source, source_match = _first_rule(normalized, SOURCE_RULES)
-        video, video_match = _first_rule(normalized, VIDEO_RULES)
-        audio, audio_match = _first_rule(normalized, AUDIO_RULES)
-        hdr_tags, hdr_matches = _all_rules(normalized, HDR_RULES)
-        versions, version_matches = _all_rules(normalized, VERSION_RULES)
-        languages, language_matches = _all_rules(normalized, LANGUAGE_RULES)
+        resolution, _ = _first_rule(normalized, RESOLUTION_RULES)
+        source, _ = _first_rule(normalized, SOURCE_RULES)
+        video, _ = _first_rule(normalized, VIDEO_RULES)
+        audio, _ = _first_rule(normalized, AUDIO_RULES)
+        hdr_tags, _ = _all_rules(normalized, HDR_RULES)
+        versions, _ = _all_rules(normalized, VERSION_RULES)
+        languages, _ = _all_rules(normalized, LANGUAGE_RULES)
         channel_match = CHANNEL_PATTERN.search(normalized)
         channels = channel_match.group(1).replace(" ", ".") if channel_match else None
-        noise_matches = tuple(NOISE_PATTERN.finditer(normalized))
-
-        boundary_spans = [
-            span
-            for span in (
-                episode.span,
-                year_span,
-                _span(FRAME_SIZE_PATTERN.search(normalized)),
-                _span(resolution_match),
-                _span(source_match),
-                _span(video_match),
-                _span(audio_match),
-                _span(channel_match),
-            )
-            if span is not None
-        ]
+        boundary_spans = [span for span in (episode.span, year_span) if span is not None]
         boundary_spans.extend(
-            match.span() for match in hdr_matches + version_matches + noise_matches
+            match.span()
+            for pattern in _TITLE_BOUNDARY_PATTERNS
+            if (match := pattern.search(title_text))
         )
-        boundary = min((span[0] for span in boundary_spans), default=len(normalized))
-        title = _filename_title(stem, boundary if boundary_spans else None, year_span)
-        release_group = self._release_group(stem, normalized, bool(boundary_spans))
+        boundary = min((span[0] for span in boundary_spans), default=None)
+        title = _filename_title(title_stem, boundary, year_span)
+        release_group = self._release_group(
+            stem, normalized, boundary is not None or resolution is not None
+        )
         if release_group and title.endswith("-" + release_group):
             title = title[: -(len(release_group) + 1)].rstrip()
-        raw_region = normalized[boundary:].strip()
+        raw_region = title_text[boundary:].strip() if boundary is not None else ""
         raw_tags = tuple(dict.fromkeys(token for token in raw_region.split() if token))
 
         if title:
@@ -436,7 +432,7 @@ class PathParser:
             candidate = directories[-1]
             if not SEASON_DIRECTORY.fullmatch(FilenameNormalizer.normalize(candidate)):
                 title_directory = candidate
-        normalized = FilenameNormalizer.normalize(title_directory)
+        normalized = FilenameNormalizer.normalize(_without_release_notes(title_directory))
         year, span = self._year(normalized)
         boundary = span[0] if span else len(normalized)
         if frame_size := FRAME_SIZE_PATTERN.search(normalized):
@@ -607,10 +603,6 @@ def _all_rules(value: str, rules) -> tuple[tuple[str, ...], tuple[re.Match[str],
     return values, tuple(item[2] for item in found)
 
 
-def _span(match: re.Match[str] | None) -> tuple[int, int] | None:
-    return match.span() if match else None
-
-
 def _filename_title(stem: str, boundary: int | None, year_span: tuple[int, int] | None) -> str:
     start = 0
     if boundary is not None:
@@ -627,7 +619,7 @@ def _filename_title(stem: str, boundary: int | None, year_span: tuple[int, int] 
         # Do not keep the opening bracket of a year, episode or technical suffix.
         stem = stem[:end].rstrip().rstrip("._ \t([{（【［")
 
-    return _clean_title(re.sub(r"[._]+", " ", _without_release_notes(stem)[start:]))
+    return _clean_title(re.sub(r"[._]+", " ", stem[start:]))
 
 
 def _has_title_year_wrapper(stem: str, year_start: int, year_end: int) -> bool:
@@ -638,17 +630,19 @@ def _has_title_year_wrapper(stem: str, year_start: int, year_end: int) -> bool:
     for bracket in _TITLE_BRACKET.finditer(stem, 0, year_start):
         if closer := _TITLE_BRACKET_PAIRS.get(bracket[0]):
             closers.append(closer)
-        elif bracket[0] != closers.pop() or not closers:
+        elif not closers or bracket[0] != closers.pop() or not closers:
             return False
     suffix = (char for char in stem[year_end:] if not char.isspace())
     return all(next(suffix, None) == closer for closer in reversed(closers))
 
 
 def is_release_note(value: str) -> bool:
-    return all(
-        _RELEASE_NOTE_TOKEN.fullmatch(token)
-        for token in _RELEASE_NOTE_SEPARATOR.split(value.strip())
+    # DIY can be joined directly to a subtitle descriptor.
+    tokens = _RELEASE_NOTE_SEPARATOR.split(re.sub(r"(?i)\bDIY(?=[^\W\d_])", "DIY ", value))
+    notes = tuple(
+        token for token in tokens if token and not _RELEASE_NOTE_QUALIFIER.fullmatch(token)
     )
+    return bool(notes) and all(_RELEASE_NOTE_TOKEN.fullmatch(token) for token in notes)
 
 
 def _without_release_notes(title: str) -> str:
@@ -656,21 +650,31 @@ def _without_release_notes(title: str) -> str:
     closers: list[str] = []
     parts: list[str] = []
     start = kept_from = 0
+    previous = -1
     for bracket in _TITLE_BRACKET.finditer(title):
+        flat_group = previous == start
+        previous = bracket.start()
         value = bracket[0]
         if closer := _TITLE_BRACKET_PAIRS.get(value):
             if not closers:
                 start = bracket.start()
             closers.append(closer)
-        elif closers and value == closers[-1]:
+        elif closers:
+            note = (
+                flat_group
+                and len(closers) == 1
+                and is_release_note(title[start + 1 : bracket.start()])
+            )
+            if value != closers[-1] and not (
+                note and value in _SQUARE_CLOSERS and closers[-1] in _SQUARE_CLOSERS
+            ):
+                continue
             closers.pop()
-            if not closers:
-                content = title[start + 1 : bracket.start()]
-                if is_release_note(content):
-                    parts.append(title[kept_from:start])
-                    kept_from = bracket.end()
+            if note:
+                parts.append(title[kept_from:start])
+                kept_from = bracket.end()
     parts.append(title[kept_from:])
-    return " ".join(parts)
+    return _DISC_RELEASE_PREFIX.sub("", " ".join(parts).strip())
 
 
 def _clean_title(value: str) -> str:

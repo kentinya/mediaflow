@@ -170,6 +170,38 @@ def _title_variants(title: str) -> tuple[str, ...]:
     return (title, *_bilingual_title_parts(title))
 
 
+def _is_english_title(title: str) -> bool:
+    letters = tuple(char for char in title if char.isalpha())
+    return bool(letters) and all(char.isascii() for char in letters)
+
+
+def _merge_search_candidates(
+    candidates: tuple[MediaCandidate, ...],
+    fallback: tuple[MediaCandidate, ...],
+    media_type: MediaType,
+    *,
+    translated: bool,
+) -> tuple[MediaCandidate, ...]:
+    # Keep the original result order and localized display data.
+    merged = {}
+    for candidate in candidates:
+        if candidate.media_type is media_type:
+            merged.setdefault((candidate.media_type, candidate.provider_id), candidate)
+    for candidate in fallback:
+        if candidate.media_type is not media_type:
+            continue
+        key = (candidate.media_type, candidate.provider_id)
+        current = merged.setdefault(key, candidate)
+        if translated and current is not candidate:
+            titles = (
+                *current.translated_titles,
+                candidate.title,
+                *candidate.translated_titles,
+            )
+            merged[key] = replace(current, translated_titles=tuple(dict.fromkeys(titles)))
+    return tuple(merged.values())
+
+
 class CandidateMatcher:
     def match(
         self,
@@ -455,7 +487,12 @@ class MetadataIdentificationService:
             year_evidence_only = required_season and not manual_search
             # Keep enough calls to adopt a match, including its required season check.
             reserve_requests = 2 if media_type is MediaType.TV and parsed.episodes else 1
-            if title_parts and remaining_requests > reserve_requests:
+            search_english = (
+                getattr(provider, "search_english", None)
+                if not manual_search and _is_english_title(parsed.title_candidate)
+                else None
+            )
+            if (title_parts or search_english) and remaining_requests > reserve_requests:
                 primary = self._matcher.match(
                     scoring_parsed,
                     candidates,
@@ -468,17 +505,25 @@ class MetadataIdentificationService:
                     for score in primary.candidate_scores
                 )
                 if not usable:
+                    fallback = ()
                     for title in title_parts:
                         if remaining_requests <= reserve_requests:
                             break
-                        candidates += search_title(title)
-                    merged = {}
-                    for candidate in candidates:
-                        if candidate.media_type is media_type:
-                            merged.setdefault(
-                                (candidate.media_type, candidate.provider_id), candidate
-                            )
-                    candidates = tuple(merged.values())
+                        fallback += search_title(title)
+                    if search_english is not None:
+                        english = search_english(
+                            replace(scoring_parsed, year=provider_year),
+                            media_type,
+                            effective_policy,
+                            force_refresh=force_refresh,
+                        )
+                        if english is not None:
+                            consume_request()
+                            fallback = english
+                    if fallback or title_parts:
+                        candidates = _merge_search_candidates(
+                            candidates, fallback, media_type, translated=search_english is not None
+                        )
                     # Do not let a full page of weak initial results crowd out better fallback hits.
                     if len(candidates) > effective_policy.max_candidates:
                         candidates = tuple(

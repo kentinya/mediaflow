@@ -220,9 +220,22 @@ class MediaParserTests(unittest.TestCase):
             ("片名【关于[国配]的往事】[中字].2024.mkv", "片名【关于[国配]的往事】"),
             ("片名【中字.2024.mkv", "片名【中字"),
             ("片名 国配 中字.2024.mkv", "片名 国配 中字"),
+            ("[THX-1138].1971.iso", "[THX-1138]"),
+            ("[DIY].2024.iso", "[DIY]"),
         ):
             with self.subTest(filename=filename):
                 self.assertEqual(self.parser.parse(context(filename)).title_candidate, title)
+
+    def test_disc_note_technical_tags_do_not_truncate_the_title(self) -> None:
+        result = self.parser.parse(context("[4K 美版原盘 DIY].片名.2020.iso"))
+        self.assertEqual(
+            ("片名", 2020, "2160p"), (result.title_candidate, result.year, result.resolution_tag)
+        )
+        result = self.parser.parse(context("片名.[4K 美版原盘 DIY]-GRP.iso"))
+        self.assertEqual(
+            ("片名", "2160p", "GRP"),
+            (result.title_candidate, result.resolution_tag, result.release_group),
+        )
 
     def test_year_cut_removes_only_a_verified_title_wrapper(self) -> None:
         for filename, title in (
@@ -383,12 +396,15 @@ class MediaParserTests(unittest.TestCase):
         )
 
     def test_parser_is_deterministic_and_handles_long_adversarial_input_quickly(self) -> None:
-        value = ("A." * 5000) + "S01E01.2024.1080p.mkv"
-        started = time.monotonic()
-        first = self.parser.parse(context(value))
-        second = self.parser.parse(context(value))
-        self.assertEqual(first, second)
-        self.assertLess(time.monotonic() - started, 1.0)
+        for value in (
+            ("A." * 5000) + "S01E01.2024.1080p.mkv",
+            "[片名" + ("】" * 5000) + ".2024.mkv",
+        ):
+            started = time.monotonic()
+            first = self.parser.parse(context(value))
+            second = self.parser.parse(context(value))
+            self.assertEqual(first, second)
+            self.assertLess(time.monotonic() - started, 1.0)
 
     def test_parser_does_not_change_input_or_touch_external_state(self) -> None:
         item = context("Film.2020.1080p.mkv", "Movies")

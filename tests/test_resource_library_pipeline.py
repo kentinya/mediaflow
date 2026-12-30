@@ -7,6 +7,7 @@ import unittest
 from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
+from unittest.mock import Mock
 
 from mediaflow.application.library_pipeline import MediaLibraryResolver, ResourceLibraryScanner
 from mediaflow.application.media_organizer import MediaOrganizerService
@@ -23,6 +24,7 @@ from mediaflow.domain.organizer import ExecutionStatus
 from mediaflow.domain.storage import StorageCapabilities, StorageEntry, StorageEntryType
 from mediaflow.infrastructure.json_history import JsonLinesOperationHistoryRepository
 from mediaflow.infrastructure.strategy_configuration import development_strategy_configuration
+from mediaflow.infrastructure.tmdb import TMDBClient, TMDBConfig, TMDBProvider
 
 
 class MemoryStorage:
@@ -121,6 +123,249 @@ class MemoryStorage:
 
 
 class ResourceLibraryPipelineTests(unittest.TestCase):
+    def _organize_tmdb_fixture(self, filename, library_id, replies, *, budget=6):
+        configuration = development_strategy_configuration(language="zh-CN")
+        configuration = replace(
+            configuration,
+            metadata_policies=tuple(
+                replace(policy, max_provider_requests=budget)
+                for policy in configuration.metadata_policies
+            ),
+            classification_policies=(
+                ClassificationPolicy(
+                    "A", "Movies", (ClassificationRule("movies", "Movies", "Movies"),)
+                ),
+                configuration.classification_policies[1],
+            ),
+        )
+        root = "Imports/Incoming"
+        source = MemoryStorage("source", {f"{root}/{filename}": b"media"})
+        target = MemoryStorage("target")
+        storages = {"source": source, "target": target}
+        calls = []
+
+        def request(method, url, *, params, headers, timeout):
+            endpoint = url.split("/3/", 1)[1]
+            calls.append((endpoint, params))
+            payload = replies[(endpoint, params["language"])]
+            return Mock(status_code=200, json=Mock(return_value=payload))
+
+        provider = TMDBProvider(TMDBClient(TMDBConfig("offline-token"), Mock(request=request)))
+        with tempfile.TemporaryDirectory() as temp:
+            service = MediaOrganizerService(
+                strategy_runner_from_configuration(
+                    configuration, MetadataProviderRegistry((provider,)), storages=storages
+                ),
+                StorageScanner(storages),
+                storages,
+                {library_id: MediaLibrary(library_id, library_id, "target", "Library")},
+                configuration.recognition_type_policies,
+                JsonLinesOperationHistoryRepository(Path(temp, "history.jsonl")),
+            )
+            library = ResourceLibrary(
+                library_id, library_id, "source", root, file_extensions=("iso", "mkv")
+            )
+            (item,) = service.process_library(library).items
+        self.assertEqual(0, source.mutations + target.mutations)
+        return item, calls
+
+    def test_english_title_fallback_uses_localized_details_and_verifies_episode(self):
+        filename = "The.Story.Untold.S01E01.2026.2160p.WEB-DL.mkv"
+
+        def work(work_id, name):
+            return {"id": work_id, "name": name, "first_air_date": "2026-10-01"}
+
+        localized = work(292044, "不为人知的故事")
+        first = work(41, "The Long Story")
+        second = work(42, "The Tale")
+        english = work(292044, "The Story Untold")
+        detail = {
+            **localized,
+            "translations": {"translations": [{"data": {"name": english["name"]}}]},
+        }
+        for budget, english_hits, episodes, status in (
+            (4, [english], [1], MetadataIdentificationStatus.MATCHED),
+            (4, [english], [2], MetadataIdentificationStatus.METADATA_MISMATCH),
+            (4, [english, work(43, english["name"])], [1], MetadataIdentificationStatus.AMBIGUOUS),
+            (3, [english], [1], MetadataIdentificationStatus.NOT_FOUND),
+            (6, [], [1], MetadataIdentificationStatus.NOT_FOUND),
+        ):
+            with self.subTest(budget=budget, status=status):
+                item, calls = self._organize_tmdb_fixture(
+                    filename,
+                    "tv",
+                    {
+                        ("search/tv", "zh-CN"): {"results": [first, second, localized]},
+                        ("search/tv", "en-US"): {"results": english_hits, "total_pages": 3},
+                        ("tv/41", "zh-CN"): first,
+                        ("tv/42", "zh-CN"): second,
+                        ("tv/43", "zh-CN"): work(43, english["name"]),
+                        ("tv/292044", "zh-CN"): detail,
+                        ("tv/292044/season/1", "zh-CN"): {
+                            "name": "第 1 季",
+                            "episodes": [
+                                {"episode_number": number, "name": f"第 {number} 集"}
+                                for number in episodes
+                            ],
+                        },
+                    },
+                    budget=budget,
+                )
+                parsed = item.strategy.parsed
+                self.assertEqual(
+                    ("The Story Untold", 2026, 1, (1,)),
+                    (parsed.title_candidate, parsed.year, parsed.season, parsed.episodes),
+                )
+                metadata = item.strategy.metadata
+                self.assertEqual(status, metadata.status, item.error)
+                calls_by_locale = [(endpoint, params["language"]) for endpoint, params in calls]
+                self.assertEqual(("search/tv", "zh-CN"), calls_by_locale[0])
+                for endpoint, params in calls:
+                    if endpoint == "search/tv":
+                        self.assertEqual(
+                            (parsed.title_candidate, 2026, 1),
+                            (params["query"], params["first_air_date_year"], params["page"]),
+                        )
+                if status is MetadataIdentificationStatus.NOT_FOUND:
+                    self.assertEqual(
+                        [("41", 64), ("42", 57.5), ("292044", 25)],
+                        [
+                            (score.candidate.provider_id, score.total_score)
+                            for score in metadata.match.candidate_scores
+                        ],
+                    )
+                    self.assertEqual(
+                        [("tv/41", "zh-CN")]
+                        if budget == 3
+                        else [("search/tv", "en-US"), ("tv/41", "zh-CN"), ("tv/42", "zh-CN")],
+                        calls_by_locale[1:],
+                    )
+                else:
+                    (localized_score,) = (
+                        score
+                        for score in metadata.match.candidate_scores
+                        if score.candidate.provider_id == "292044"
+                    )
+                    self.assertEqual(
+                        ("The Story Untold", "translation"),
+                        (
+                            localized_score.matched_provider_title,
+                            localized_score.matched_title_source,
+                        ),
+                    )
+                    self.assertEqual("不为人知的故事", localized_score.candidate.title)
+                    self.assertEqual(("search/tv", "en-US"), calls_by_locale[1])
+                    if status is MetadataIdentificationStatus.AMBIGUOUS:
+                        self.assertEqual(
+                            2,
+                            len(
+                                [
+                                    score
+                                    for score in metadata.match.candidate_scores
+                                    if score.exact_title
+                                ]
+                            ),
+                        )
+                        self.assertLessEqual(len(calls), budget)
+                        self.assertFalse(any("/season/" in endpoint for endpoint, _ in calls))
+                    else:
+                        self.assertEqual(
+                            [("tv/292044", "zh-CN"), ("tv/292044/season/1", "zh-CN")],
+                            calls_by_locale[2:],
+                        )
+                if status is MetadataIdentificationStatus.MATCHED:
+                    identity = metadata.identity
+                    self.assertEqual(
+                        ("292044", "不为人知的故事", 1, (1,)),
+                        (identity.provider_id, identity.title, identity.season, identity.episodes),
+                    )
+                    self.assertEqual(ExecutionStatus.DRY_RUN, item.execution.status)
+                else:
+                    self.assertIsNone(metadata.identity)
+                    self.assertIsNone(item.plan)
+
+    def test_disc_annotations_do_not_pollute_organizing_queries(self):
+        for filename, query, year, title, original in (
+            (
+                "仙境之桥 [DIY简体中字】Bridge.to.Terabithia.2007.BluRay.iso",
+                "仙境之桥 Bridge to Terabithia",
+                2007,
+                "仙境之桥",
+                "Bridge to Terabithia",
+            ),
+            (
+                "夏洛特的网[国台粤配 简英双语字幕]Charlotte's.Web.2006.BluRay.iso",
+                "夏洛特的网 Charlotte's Web",
+                2006,
+                "夏洛特的网",
+                "Charlotte's Web",
+            ),
+            (
+                "[生命之书] [台版原盘 原生中字] The.Book.of.Life.2014.BluRay.iso",
+                "[生命之书] The Book of Life",
+                2014,
+                "生命之书",
+                "The Book of Life",
+            ),
+            (
+                "[SGNB-334]][魔发奇缘 2010][4K 美版原盘 DIY ...].iso",
+                "魔发奇缘",
+                2010,
+                "魔发奇缘",
+                "Tangled",
+            ),
+            (
+                "(500).Days.of.Summer.2009.iso",
+                "(500) Days of Summer",
+                2009,
+                "(500) Days of Summer",
+                None,
+            ),
+            ("A计划.1983.iso", "A计划", 1983, "A计划", "Project A"),
+            ("X战警.2000.iso", "X战警", 2000, "X战警", "X-Men"),
+        ):
+            with self.subTest(filename=filename):
+                movie = {
+                    "id": 42,
+                    "title": title,
+                    "original_title": original,
+                    "release_date": f"{year}-01-01",
+                }
+                item, calls = self._organize_tmdb_fixture(
+                    filename,
+                    "movies",
+                    {("search/movie", "zh-CN"): {"results": [movie]}, ("movie/42", "zh-CN"): movie},
+                )
+                self.assertEqual(
+                    [("search/movie", "zh-CN"), ("movie/42", "zh-CN")],
+                    [(endpoint, params["language"]) for endpoint, params in calls],
+                )
+                self.assertEqual(
+                    (query, year), (calls[0][1]["query"], calls[0][1]["primary_release_year"])
+                )
+                self.assertEqual(query, item.strategy.metadata.query)
+                self.assertEqual(
+                    MetadataIdentificationStatus.MATCHED, item.strategy.metadata.status
+                )
+                self.assertTrue(item.plan.destination.endswith(f"/{title} ({year}).iso"))
+
+        for filename in (
+            "[DIY简体中字】[台版原盘 原生中字].iso",
+            "[SGNB-334]][4K 美版原盘 DIY ...].iso",
+        ):
+            with self.subTest(filename=filename):
+                item, calls = self._organize_tmdb_fixture(filename, "movies", {})
+                self.assertEqual([], calls)
+                self.assertEqual("", item.strategy.parsed.title_candidate)
+                self.assertEqual(
+                    MetadataIdentificationStatus.MISSING_WORK_INFORMATION,
+                    item.strategy.metadata.status,
+                )
+                self.assertIn(
+                    "没有可用的作品标题或 TMDB ID", item.strategy.metadata.match.reasons[0]
+                )
+                self.assertIsNone(item.plan)
+
     def test_tv_lookup_uses_work_folders_but_not_the_resource_root(self) -> None:
         configuration = development_strategy_configuration()
         work = MediaCandidate("tmdb", "735", MediaType.TV, "山间来信", year=2020)

@@ -370,6 +370,34 @@ class TMDBProviderTests(unittest.TestCase):
         self.assertEqual(transport.calls[0][2]["primary_release_year"], 2001)
         self.assertNotIn("primary_release_year", transport.calls[1][2])
 
+    def test_english_movie_fallback_is_one_page_and_does_not_relax_year(self) -> None:
+        empty = FakeResponse(200, {"total_pages": 2, "results": []})
+        transport = FakeTransport([empty, empty])
+        provider = TMDBProvider(TMDBClient(config(language="zh-CN"), transport))
+        parsed = ParseResult("Example", year=2024)
+        localized = policy(region="CN")
+        self.assertIsNone(
+            provider.search_english(parsed, MediaType.MOVIE, replace(localized, language="en-GB"))
+        )
+        self.assertEqual((), provider.search_english(parsed, MediaType.MOVIE, localized))
+        self.assertEqual((), provider.search_english(parsed, MediaType.MOVIE, localized))
+        self.assertEqual(len(transport.calls), 1)
+        self.assertEqual(
+            {
+                "query": "Example",
+                "language": "en-US",
+                "page": 1,
+                "include_adult": "false",
+                "primary_release_year": 2024,
+                "region": "CN",
+            },
+            transport.calls[0][2],
+        )
+        self.assertEqual(
+            (), provider.search_english(parsed, MediaType.MOVIE, localized, force_refresh=True)
+        )
+        self.assertEqual(len(transport.calls), 2)
+
     def test_movie_and_tv_details_map_internal_identity(self) -> None:
         movie = {
             "id": 603,

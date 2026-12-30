@@ -226,6 +226,11 @@ or alias of the candidate.
 If the complete query has no candidate eligible for review, the same search may try those two
 titles within the existing request budget, reserving identity and required season lookups.
 Results are deduplicated by media type and provider ID before the shared scoring and review gates.
+For an English-only automatic query with no candidate eligible for review, TMDB can also
+search one page in English without relaxing the year condition. The merged candidates retain
+English title evidence for scoring; details and seasons still use the configured language.
+The parser excludes recognized bracketed disc annotations from title evidence without dropping
+their technical tags or treating arbitrary bracketed text as a release note.
 
 Bounded same-directory NFO reads are read-only. XML DTD/ENTITY input and oversized documents are
 rejected. Movie/show/season/episode and external-ID evidence can supplement filename evidence. NFO
