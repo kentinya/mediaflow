@@ -124,6 +124,10 @@ class MemoryStorage:
 
 class ResourceLibraryPipelineTests(unittest.TestCase):
     def _organize_tmdb_fixture(self, filename, library_id, replies, *, budget=6):
+        (item,), calls = self._organize_tmdb_batch((filename,), library_id, replies, budget=budget)
+        return item, calls
+
+    def _organize_tmdb_batch(self, filenames, library_id, replies, *, budget):
         configuration = development_strategy_configuration(language="zh-CN")
         configuration = replace(
             configuration,
@@ -139,7 +143,7 @@ class ResourceLibraryPipelineTests(unittest.TestCase):
             ),
         )
         root = "Imports/Incoming"
-        source = MemoryStorage("source", {f"{root}/{filename}": b"media"})
+        source = MemoryStorage("source", {f"{root}/{filename}": b"media" for filename in filenames})
         target = MemoryStorage("target")
         storages = {"source": source, "target": target}
         calls = []
@@ -165,9 +169,9 @@ class ResourceLibraryPipelineTests(unittest.TestCase):
             library = ResourceLibrary(
                 library_id, library_id, "source", root, file_extensions=("iso", "mkv")
             )
-            (item,) = service.process_library(library).items
+            items = service.process_library(library).items
         self.assertEqual(0, source.mutations + target.mutations)
-        return item, calls
+        return items, calls
 
     def test_english_title_fallback_uses_localized_details_and_verifies_episode(self):
         filename = "The.Story.Untold.S01E01.2026.2160p.WEB-DL.mkv"
@@ -283,6 +287,99 @@ class ResourceLibraryPipelineTests(unittest.TestCase):
                 else:
                     self.assertIsNone(metadata.identity)
                     self.assertIsNone(item.plan)
+
+    @staticmethod
+    def _invasion_tmdb_replies(episodes_2021, episodes_2005):
+        def work(work_id, year):
+            return {"id": work_id, "name": "Invasion", "first_air_date": f"{year}-10-01"}
+
+        def season(episodes):
+            return {
+                "name": "Season 3",
+                "episodes": [{"episode_number": number, "name": "Episode"} for number in episodes],
+            }
+
+        earlier = work(41, 2005)
+        later = work(127235, 2021)
+        return {
+            ("search/tv", "zh-CN"): {"results": [earlier, later]},
+            ("tv/41", "zh-CN"): earlier,
+            ("tv/127235", "zh-CN"): later,
+            ("tv/41/season/3", "zh-CN"): season(episodes_2005),
+            ("tv/127235/season/3", "zh-CN"): season(episodes_2021),
+        }
+
+    def test_later_season_year_prioritizes_verification_without_deciding_the_match(self):
+        for budget, year, episodes_2021, episodes_2005, checks, status in (
+            (5, 2021, (5, 6), (5,), [127235], MetadataIdentificationStatus.NEED_CONFIRM),
+            (6, 2021, (5, 6), (5,), [127235, 41], MetadataIdentificationStatus.MATCHED),
+            (6, 2021, (5,), (6,), [127235, 41], MetadataIdentificationStatus.METADATA_MISMATCH),
+            (6, 2021, (5, 6), (5, 6), [127235, 41], MetadataIdentificationStatus.NEED_CONFIRM),
+            (6, 2025, (5, 6), (5,), [41, 127235], MetadataIdentificationStatus.MATCHED),
+        ):
+            with self.subTest(budget=budget, year=year, status=status):
+                item, calls = self._organize_tmdb_fixture(
+                    f"Invasion.S03E05E06.{year}.2160p.WEB-DL.mkv",
+                    "tv",
+                    self._invasion_tmdb_replies(episodes_2021, episodes_2005),
+                    budget=budget,
+                )
+                parsed = item.strategy.parsed
+                self.assertEqual(
+                    ("Invasion", year, 3, (5, 6)),
+                    (parsed.title_candidate, parsed.year, parsed.season, parsed.episodes),
+                )
+                self.assertEqual(
+                    ["search/tv", "tv/41", "tv/127235", *(f"tv/{i}/season/3" for i in checks)],
+                    [endpoint for endpoint, _ in calls],
+                )
+                self.assertEqual("Invasion", calls[0][1]["query"])
+                self.assertNotIn("first_air_date_year", calls[0][1])
+                metadata = item.strategy.metadata
+                self.assertEqual(status, metadata.status, metadata.match)
+                if status is MetadataIdentificationStatus.MATCHED:
+                    identity = metadata.identity
+                    self.assertEqual(
+                        ("127235", 2021, 3, (5, 6)),
+                        (identity.provider_id, identity.year, identity.season, identity.episodes),
+                    )
+                    self.assertEqual(95, metadata.match.score)
+                    self.assertIsNotNone(item.plan)
+                    self.assertEqual(ExecutionStatus.DRY_RUN, item.execution.status)
+                else:
+                    self.assertIsNone(metadata.identity)
+                    self.assertIsNone(item.plan)
+                    if status is MetadataIdentificationStatus.METADATA_MISMATCH:
+                        self.assertIn("missing episode(s) 6", metadata.match.reasons[0])
+                    elif budget == 5:
+                        self.assertIn("verified on 'Invasion' (2021)", metadata.match.reasons[0])
+                        self.assertIn("request budget", metadata.match.reasons[1])
+                    else:
+                        self.assertEqual(
+                            [95, 95],
+                            [score.total_score for score in metadata.match.candidate_scores],
+                        )
+
+    def test_later_season_does_not_share_parsed_year_with_a_yearless_sibling(self):
+        items, calls = self._organize_tmdb_batch(
+            ("Invasion.S03E05.2021.mkv", "Invasion.S03E06.mkv"),
+            "tv",
+            self._invasion_tmdb_replies((5, 6), (6,)),
+            budget=5,
+        )
+        by_episode = {item.strategy.parsed.episode: item for item in items}
+        self.assertEqual([2021, None], [by_episode[i].strategy.parsed.year for i in (5, 6)])
+        self.assertCountEqual(
+            ["tv/127235/season/3", "tv/41/season/3"],
+            [endpoint for endpoint, _ in calls if "/season/" in endpoint],
+        )
+        for episode, provider_id in ((5, "127235"), (6, "41")):
+            item = by_episode[episode]
+            metadata = item.strategy.metadata
+            self.assertEqual(MetadataIdentificationStatus.NEED_CONFIRM, metadata.status)
+            self.assertEqual(provider_id, metadata.match.best_candidate.provider_id)
+            self.assertEqual(95, metadata.match.score)
+            self.assertIsNone(item.plan)
 
     def test_disc_annotations_do_not_pollute_organizing_queries(self):
         for filename, query, year, title, original in (

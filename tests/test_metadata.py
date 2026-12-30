@@ -1879,7 +1879,7 @@ class TVSeasonIdentificationTests(unittest.TestCase):
             item for item in result.match.candidate_scores[0].components if item.name == "year"
         )
         self.assertEqual(year_component.score, 0)
-        self.assertIn("evidence only", year_component.reason)
+        self.assertIn("only to prioritize verification", year_component.reason)
         season_component = next(
             item
             for item in result.match.candidate_scores[0].components
@@ -2031,7 +2031,7 @@ class TVSeasonIdentificationTests(unittest.TestCase):
         )
 
     def test_exhausted_budget_keeps_unvalidated_candidates_for_confirmation(self):
-        provider = SeasonRecordingProvider(self.candidates(), {"2019": tuple(range(1, 9))})
+        provider = SeasonRecordingProvider(self.candidates(), {"2019": (1,), "2024": (1,)})
         result = MetadataIdentificationService(MetadataProviderRegistry((provider,))).identify(
             self.recognition,
             self.parsed,
@@ -2039,10 +2039,33 @@ class TVSeasonIdentificationTests(unittest.TestCase):
         )
 
         self.assertEqual(result.status, MetadataIdentificationStatus.NEED_CONFIRM)
-        self.assertEqual(len(result.match.candidate_scores), 2)
+        self.assertEqual(["search_tv", "get_season:2024:4"], provider.calls)
+        self.assertEqual(
+            ["2024", "2019"],
+            [score.candidate.provider_id for score in result.match.candidate_scores],
+        )
         self.assertTrue(
             any("request budget" in reason for reason in result.match.reasons),
             result.match.reasons,
+        )
+
+    def test_year_match_does_not_overtake_stronger_title_evidence(self):
+        matching_year, stronger_title = self.candidates()
+        weaker_title = replace(matching_year, title="黑袍纠察队剧")
+        provider = SeasonRecordingProvider(
+            (weaker_title, stronger_title), {"2019": (1,), "2024": (1,)}
+        )
+        result = MetadataIdentificationService(MetadataProviderRegistry((provider,))).identify(
+            self.recognition,
+            self.parsed,
+            replace(self.policy, max_provider_requests=3),
+        )
+
+        self.assertEqual(MetadataIdentificationStatus.NEED_CONFIRM, result.status)
+        self.assertEqual(["search_tv", "get_season:2019:4"], provider.calls)
+        self.assertEqual(
+            ["2019", "2024"],
+            [score.candidate.provider_id for score in result.match.candidate_scores],
         )
 
     def test_season_transport_failure_remains_a_technical_provider_error(self):

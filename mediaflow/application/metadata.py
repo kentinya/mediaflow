@@ -321,7 +321,7 @@ class CandidateMatcher:
                     ScoreComponent(
                         "year",
                         0,
-                        f"parsed year {parsed.year} is retained as evidence only; "
+                        f"parsed year {parsed.year} is used only to prioritize verification; "
                         "required season/episodes verify the TV work",
                     )
                 )
@@ -461,7 +461,7 @@ class MetadataIdentificationService:
                 and parsed.season >= 2
                 and bool(parsed.episodes)
             )
-            # An automatic S02+ analysis keeps the filename year as evidence and
+            # An automatic S02+ analysis uses the filename year only for verification order and
             # searches by title only, so an earlier first-air year cannot hide the
             # work whose actual season/episodes are the deciding evidence.  An
             # operator-edited search keeps the submitted year, including a cleared
@@ -784,7 +784,8 @@ class MetadataIdentificationService:
     ) -> MetadataIdentificationResult:
         """Identify an explicit S02+ TV file by its required season and episodes.
 
-        The parsed year stays in scoring evidence only for an automatic analysis.
+        In automatic analysis, the parsed year can break ties in verification
+        order without changing scores or ruling out other candidates.
         A candidate is comparable when its title evidence plus the bounded
         season/episode evidence can reach the confirmation threshold; comparable
         candidates are verified through the Provider's season boundary.  The
@@ -839,6 +840,17 @@ class MetadataIdentificationService:
                     ),
                 ),
                 query=parsed.title_candidate,
+            )
+        if year_evidence_only and parsed.year is not None:
+            comparable = tuple(
+                sorted(
+                    comparable,
+                    key=lambda score: (
+                        -score.total_score,
+                        not score.exact_title,
+                        score.candidate.year != parsed.year,
+                    ),
+                )
             )
         return self._verify_tv_candidates(
             recognition,
