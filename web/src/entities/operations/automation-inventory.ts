@@ -15,7 +15,6 @@ import {
   count,
   enumOrFail,
   optionalFiniteNumber,
-  optionalFlag,
   flag,
   optionalCount,
   fail,
@@ -69,50 +68,6 @@ export function normalizeInventoryCounts(
     total: count(source, "total"),
     basis: text(source, "basis"),
     scope: text(source, "scope"),
-  };
-}
-
-/** One definition's newest original admitted run, from durable evidence. */
-export interface AutomationLatestRunModel {
-  readonly definitionId: string;
-  readonly runId: string | null;
-  readonly taskId: string | null;
-  readonly admittedAt: string | null;
-  readonly status: string | null;
-  readonly trigger: string | null;
-  readonly organized: boolean | null;
-  readonly noWork: boolean | null;
-  readonly successItems: number | null;
-  readonly uncertainSuccessItems: number | null;
-  readonly startedAt: string | null;
-  readonly finishedAt: string | null;
-  readonly definitionName: string | null;
-  readonly unavailable: boolean;
-  readonly nextAction: string | null;
-}
-
-function normalizeLatestRun(
-  value: unknown,
-  field: string,
-): AutomationLatestRunModel {
-  const source = readRecord(value, field);
-  const unavailable = source["unavailable"] === true;
-  return {
-    definitionId: text(source, "definitionId"),
-    runId: optionalText(source, "runId"),
-    taskId: optionalText(source, "taskId"),
-    admittedAt: optionalText(source, "admittedAt"),
-    status: optionalText(source, "status"),
-    trigger: optionalText(source, "trigger"),
-    organized: unavailable ? null : optionalFlag(source, "organized"),
-    noWork: unavailable ? null : optionalFlag(source, "noWork"),
-    successItems: optionalCount(source, "successItems"),
-    uncertainSuccessItems: optionalCount(source, "uncertainSuccessItems"),
-    startedAt: unavailable ? null : optionalText(source, "startedAt"),
-    finishedAt: unavailable ? null : optionalText(source, "finishedAt"),
-    definitionName: optionalText(source, "definitionName"),
-    unavailable,
-    nextAction: optionalText(source, "nextAction"),
   };
 }
 
@@ -321,10 +276,6 @@ export interface AutomationDefinitionsPage {
   /** Full-population published/enabled/Draft aggregates (page-independent). */
   readonly inventoryCounts: AutomationInventoryCountsModel;
   readonly capacityReached: boolean;
-  /** Newest original admitted run per definition, keyed by definition ID. */
-  readonly latestAdmittedRuns: Readonly<
-    Record<string, AutomationLatestRunModel>
-  >;
   readonly query: AutomationInventoryQueryModel;
   readonly itemsTruncatedByCap: boolean;
   readonly nextCursor: string | null;
@@ -368,7 +319,6 @@ export function normalizeAutomationDefinitionsPage(
         "metrics.inventory",
       ) ??
       fail("inventoryCounts"),
-    latestAdmittedRuns: normalizeLatestRuns(source["latestAdmittedRuns"]),
     query: normalizeInventoryQuery(source["query"]),
     itemsTruncatedByCap: flag(source, "itemsTruncatedByCap"),
     nextCursor: optionalText(source, "next_cursor"),
@@ -387,25 +337,6 @@ export function normalizeAutomationDefinitionsPage(
       ),
     },
   };
-}
-
-function normalizeLatestRuns(
-  value: unknown,
-): Readonly<Record<string, AutomationLatestRunModel>> {
-  if (value === null || value === undefined) {
-    return {};
-  }
-  const source = readRecord(value, "latestAdmittedRuns");
-  const entries = Object.entries(source);
-  if (entries.length > 10000) {
-    return fail("latestAdmittedRuns");
-  }
-  const runs: Record<string, AutomationLatestRunModel> = {};
-  for (const [key, entry] of entries) {
-    if (entry === null || entry === undefined) continue;
-    runs[key] = normalizeLatestRun(entry, `latestAdmittedRuns.${key}`);
-  }
-  return runs;
 }
 
 export interface AutomationOccurrencesPage {

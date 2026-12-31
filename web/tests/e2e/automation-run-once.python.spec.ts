@@ -1642,14 +1642,8 @@ for (const technicalSibling of [false, true]) {
       ).json();
     const initial = await evidence();
     expect(initial.record.status).toBe("running");
-    // Slice 48 RO-4: the record reads the current Task flow status — the
-    // conflict is still waiting for the operator, so the record is an
-    // unfinished run, never a file-derived failure label.
-    expect(initial.recordOutcome.status).toBe("running");
-    expect(initial.recordOutcome.successItems).toBe(1);
-    expect(initial.recordFinishedAt).toBeTruthy();
-    expect(initial.handling.affectedItems).toBe(technicalSibling ? 2 : 1);
-    expect(initial.handling.resolvedItems).toBe(0);
+    expect(initial.record.successItems).toBe(1);
+    expect(initial.record.executionFinishedAt).toBeTruthy();
     const before = await (
       await page.request.get(
         `/__harness__/task-item-recovery-state?itemId=${conflict.itemId}`,
@@ -1685,8 +1679,7 @@ for (const technicalSibling of [false, true]) {
     const afterAnalysis = await evidence();
     expect(afterAnalysis.population).toEqual(initial.population);
     expect(afterAnalysis.total).toBe(initial.total);
-    expect(afterAnalysis.handling.resolvedItems).toBe(0);
-    expect(afterAnalysis.handling.state).not.toBe("resolved");
+    expect(afterAnalysis.record.successItems).toBe(initial.record.successItems);
     await page.request.post("/__harness__/register-manual-worker");
     const summary = recovery.getByRole("region", { name: "新计划摘要" });
     await expect(summary).toBeVisible();
@@ -1729,17 +1722,12 @@ for (const technicalSibling of [false, true]) {
     // legal continuation (completed in both variants — the resolved conflict
     // organizes and the technical sibling is a settled file fact) while the
     // frozen original stage window never moves.
-    expect(final.recordOutcome.status).toBe("completed");
-    expect(final.recordStartedAt).toBe(initial.recordStartedAt);
-    expect(final.recordFinishedAt).toBe(initial.recordFinishedAt);
-    expect(final.handling.affectedItems).toBe(technicalSibling ? 2 : 1);
-    expect(final.handling.resolvedItems).toBe(1);
-    // One Task now retains the independent failed sibling, so the overall
-    // linked work remains unresolved even though this selected execution won.
-    expect(final.handling.latestExecutionStatus).toBe("completed");
-    expect(final.handling.unresolvedItems).toBe(technicalSibling ? 1 : 0);
-    expect(final.handling.state).toBe(
-      technicalSibling ? "recovery_failed" : "resolved",
+    expect(final.record.status).toBe("completed");
+    expect(final.record.executionStartedAt).toBe(
+      initial.record.executionStartedAt,
+    );
+    expect(final.record.executionFinishedAt).toBe(
+      initial.record.executionFinishedAt,
     );
     if (technicalSibling) {
       // Slice 48: the independent technical failure stays an unresolved file

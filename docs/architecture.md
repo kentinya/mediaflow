@@ -461,9 +461,10 @@ their existing authorization across unrelated publication.
 The Web binds each submission to its principal, request identity, source/copy and exact observed
 Active. Unknown Create/Edit/Copy/Remove/Run once results use exact durable command evidence. Current
 inventory is read separately; historical publication alone does not prove current values or replay
-a command. Files and Task Center recovery keep their own permissions and work lineage.
-Applicable stable IDs are listed below.
-describes the current operator flow.
+a command. Automation records share the original-admission population with metrics; the records
+read computes the latest-Result item count only for the requested page. The definition inventory
+does not read per-definition run results. Files and Task Center recovery keep their own permissions
+and work lineage.
 
 ## Explore and provider interface
 

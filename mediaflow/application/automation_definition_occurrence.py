@@ -55,6 +55,19 @@ class AutomationDefinitionOccurrenceService:
             return ()
         return getter(definition_id, limit=limit, after=after, before=before)
 
+    def next_run_times(self, definition_ids: tuple[str, ...]) -> dict[str, str]:
+        """Read the schedule column without opening this definition's run history."""
+        return {
+            definition_id: state.next_run_at.isoformat()
+            for definition_id, state in self._due_states(definition_ids).items()
+        }
+
+    def _due_states(self, definition_ids: tuple[str, ...]) -> dict:
+        reader = getattr(self._repository, "list_automation_definition_due_states", None)
+        if not definition_ids or not callable(reader):
+            return {}
+        return {state.definition_id: state for state in reader(definition_ids=definition_ids)}
+
     def project_definitions(
         self,
         definitions,
@@ -73,18 +86,10 @@ class AutomationDefinitionOccurrenceService:
             str(item.get("id") if isinstance(item, Mapping) else getattr(item, "definition_id", ""))
             for item in values
         ]
-        states = {}
-        list_states = getattr(self._repository, "list_automation_definition_due_states", None)
-        if callable(list_states):
-            try:
-                states = {
-                    item.definition_id: item
-                    for item in list_states(definition_ids=tuple(ids), limit=max(len(ids), 1))
-                }
-            except TypeError:
-                # Compatibility doubles from before the bulk repository seam
-                # can still serve a bounded page through the single-row path.
-                states = {}
+        try:
+            states = self._due_states(tuple(ids))
+        except TypeError:
+            states = {}
         latest_values = {}
         list_latest = getattr(
             self._repository,

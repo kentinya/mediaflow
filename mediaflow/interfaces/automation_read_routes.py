@@ -133,7 +133,6 @@ class AutomationReadRoutes:
                 self._managed,
                 self._objects,
                 self._occurrences,
-                self._repository,
             )
             document = inventory.page(
                 str(environ.get("QUERY_STRING", "")), principal, self._metrics_document

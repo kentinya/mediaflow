@@ -50,7 +50,6 @@ import { useAutomationDefinitions } from "./use-automation-definitions";
 import { useAutomationListRemoval } from "./use-automation-list-removal";
 import { useAutomationListRunOnce } from "./use-automation-list-run-once";
 import { useAutomationRecordsTab } from "./use-automation-records-tab";
-import type { AutomationLatestRunModel } from "../../../entities/operations/automation";
 
 // Direct lifecycle URLs forward their card to the persistent list.
 export function AutomationWorkspaceRoute() {
@@ -79,7 +78,6 @@ export function AutomationListPage({
     listKey,
     navigate,
     requestTarget,
-    cancelSwitch,
     isCurrentLocation,
     submitSearch,
   } = workspace;
@@ -214,7 +212,6 @@ export function AutomationListPage({
     tab,
     pendingTab,
     listKey,
-    cancelSwitch,
   });
   const tabReadPending =
     pendingTab === "records"
@@ -272,11 +269,6 @@ export function AutomationListPage({
     refreshDefinitionRead();
   };
   const headerRefreshing = listQuery.isFetching || definitionRefreshRunning;
-  // The latest admitted run per definition, merged from all durable evidence.
-  const latestRuns = (definitionsPage?.latestAdmittedRuns ?? {}) as Readonly<
-    Record<string, AutomationLatestRunModel>
-  >;
-
   return (
     <div
       className="mf-dashboard mf-automation-workspace"
@@ -367,7 +359,6 @@ export function AutomationListPage({
               readback={readback}
               listKey={listKey}
               displayedDefinitionItems={displayedDefinitionItems}
-              latestRuns={latestRuns}
               copyAvailable={copyAuthority.available}
               copyUnavailableReason={copyAuthority.unavailableReason}
               onReadFirstPage={() =>

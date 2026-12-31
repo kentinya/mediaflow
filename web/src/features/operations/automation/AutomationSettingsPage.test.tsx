@@ -240,7 +240,6 @@ function automationInventory(): Json {
     sideEffects: "none",
     query: { q: "", enabled: null, library: null, sort: "name" },
     inventoryCounts: { published: 0, enabled: 0, total: 0 },
-    latestAdmittedRuns: {},
     metrics: {},
     actions: { create: { available: false, reason: "no permission" } },
   };

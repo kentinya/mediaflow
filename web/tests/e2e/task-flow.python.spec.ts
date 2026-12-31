@@ -174,20 +174,16 @@ test("a mixed file population completes the flow with independent file facts", a
   expect(records.ok()).toBe(true);
   const recordsPage = (await records.json()) as {
     items: Array<{
-      task_id: string | null;
-      status: string;
+      recordId: string;
       recordOutcome: {
         status: string;
-        statement: string;
         successItems: number;
       };
     }>;
   };
-  const record = recordsPage.items.find((item) => item.task_id === taskId);
+  const record = recordsPage.items.find((item) => item.recordId === taskId);
   expect(record).toBeTruthy();
-  expect(record!.status).toBe("completed");
   expect(record!.recordOutcome.status).toBe("completed");
-  expect(record!.recordOutcome.statement).toContain("本次已结束");
   expect(record!.recordOutcome.successItems).toBe(1);
 
   // A same-version restart preserves the flow outcome, the file facts and the
@@ -200,14 +196,10 @@ test("a mixed file population completes the flow with independent file facts", a
   expect(reopened.ok()).toBe(true);
   const reopenedPage = (await reopened.json()) as typeof recordsPage;
   const reopenedRecord = reopenedPage.items.find(
-    (item) => item.task_id === taskId,
+    (item) => item.recordId === taskId,
   );
   expect(reopenedRecord).toBeTruthy();
-  expect(reopenedRecord!.status).toBe("completed");
-  expect(reopenedRecord!.recordOutcome.status).toBe("completed");
-  expect(reopenedRecord!.recordOutcome.statement).toBe(
-    record!.recordOutcome.statement,
-  );
+  expect(reopenedRecord).toEqual(record);
   await connectOn(page, `/operations?run=${taskId}`);
   const reopenedDetail = page.getByRole("dialog", {
     name: "运行详情",
@@ -366,32 +358,14 @@ test("a saved flow failure stays authoritative beside its real file effects", as
     0,
   );
 
-  // The Automation record reads the same failed flow with the current
-  // explanation: the real file success stays visible and the resolved
-  // waiting handoff never returns as a current failure reason.
-  const evidence = (await (
+  // The failed flow and independently successful files stay visible in the compact read.
+  const evidence = await (
     await page.request.get(
       `/__harness__/automation-record-evidence?definitionId=${DEFINITION_ID}&runId=${taskId}`,
     )
-  ).json()) as {
-    record: { status: string; successItems: number };
-    recordOutcome: {
-      status: string;
-      statement: string;
-      successItems: number;
-      failureReason: string | null;
-    };
-    handling: { state: string; resolvedItems: number };
-  };
+  ).json();
   expect(evidence.record.status).toBe("failed");
   expect(evidence.record.successItems).toBe(2);
-  expect(evidence.recordOutcome.status).toBe("failed");
-  expect(evidence.recordOutcome.successItems).toBe(2);
-  expect(evidence.recordOutcome.statement).toContain("已确认整理 2 个文件");
-  expect(evidence.recordOutcome.failureReason ?? "").not.toContain(
-    "等待人工决定",
-  );
-  expect(evidence.handling.state).toBe("resolved");
 
   // The server-side outcome filters follow the same durable flow for this
   // exact Task: failed finds it once, completed excludes it.  Earlier tests
@@ -403,14 +377,14 @@ test("a saved flow failure stays authoritative beside its real file effects", as
         `${BASE}/api/operations/automation/records?limit=100&outcome=${outcome}`,
         { headers },
       )
-    ).json()) as { total: number; items: Array<{ task_id: string | null }> };
+    ).json()) as { total: number; items: Array<{ recordId: string }> };
   const failedRecords = await readRecords("failed");
   expect(
-    failedRecords.items.filter((item) => item.task_id === taskId),
+    failedRecords.items.filter((item) => item.recordId === taskId),
   ).toHaveLength(1);
   const completedRecords = await readRecords("completed");
   expect(
-    completedRecords.items.filter((item) => item.task_id === taskId),
+    completedRecords.items.filter((item) => item.recordId === taskId),
   ).toHaveLength(0);
 
   // The Task-flow metric counts this Task as one failure, exactly once.
@@ -455,16 +429,14 @@ test("a saved flow failure stays authoritative beside its real file effects", as
   );
   const reopenedPage = (await reopenedRecords.json()) as {
     items: Array<{
-      task_id: string | null;
-      status: string;
+      recordId: string;
       recordOutcome: { status: string };
     }>;
   };
   const reopenedRecord = reopenedPage.items.find(
-    (item) => item.task_id === taskId,
+    (item) => item.recordId === taskId,
   );
   expect(reopenedRecord).toBeTruthy();
-  expect(reopenedRecord!.status).toBe("failed");
   expect(reopenedRecord!.recordOutcome.status).toBe("failed");
   await connectOn(page, `/operations?run=${taskId}`);
   const reopenedDetail = page.getByRole("dialog", { name: "运行详情" });
@@ -540,10 +512,10 @@ test("an acknowledged cancellation is its own flow outcome in the Task Center", 
   expect(records.ok()).toBe(true);
   const cancelledPage = (await records.json()) as {
     total: number;
-    items: Array<{ task_id: string | null }>;
+    items: Array<{ recordId: string }>;
   };
   expect(cancelledPage.total).toBe(1);
-  expect(cancelledPage.items[0].task_id).toBe(state.taskId);
+  expect(cancelledPage.items[0].recordId).toBe(state.taskId);
 });
 
 test("ended continuation plans stay readable without entering the Task Center to-do", async ({

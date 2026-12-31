@@ -39,6 +39,9 @@ for (const width of [1536, 390]) {
     await expect(title).toHaveCSS("font-weight", "700");
     const definitions = main.getByRole("region", { name: "自动化任务列表" });
     await expect(definitions.getByRole("table")).toBeVisible();
+    await expect(
+      definitions.getByRole("columnheader", { name: "最近结果" }),
+    ).toHaveCount(0);
     await expect(definitions.getByRole("searchbox")).toHaveCount(0);
     await expect(definitions.getByRole("combobox")).toHaveCount(0);
     await expect(definitions.getByLabel("来源库")).toHaveCount(0);
@@ -62,6 +65,12 @@ for (const width of [1536, 390]) {
       path: testInfo.outputPath("definitions.png"),
     });
 
+    const writes: string[] = [];
+    page.on("request", (request) => {
+      if (request.url().includes("/api/") && request.method() !== "GET") {
+        writes.push(request.method());
+      }
+    });
     await page.getByRole("button", { name: "执行记录", exact: true }).click();
     const records = page.getByRole("table", {
       name: "自动化执行记录",
@@ -69,87 +78,24 @@ for (const width of [1536, 390]) {
     });
     await expect(records).toBeVisible();
     const failed = records.getByRole("row").filter({ hasText: "missing" });
-    const details = failed.getByRole("button");
-    await expect(details).toHaveAttribute("aria-expanded", "false");
-    await expect(failed.getByRole("button")).toHaveCount(1);
+    await expect(failed.getByText("失败", { exact: true })).toBeVisible();
+    await expect(records.getByText("无工作完成")).toBeVisible();
+    await expect(records.getByRole("columnheader")).toHaveCount(5);
     await expect(
-      records.locator(".mf-automation-record-row").getByRole("button"),
-    ).toHaveCount(2);
-    await expect(
-      records.getByRole("button", {
-        name: /打开任务中心运行|打开定义设置/,
-        includeHidden: true,
-      }),
+      records.getByRole("button", { includeHidden: true }),
     ).toHaveCount(0);
     await expect(
       records.getByRole("link", { includeHidden: true }),
     ).toHaveCount(0);
+    await expect(records.getByRole("row", { includeHidden: true })).toHaveCount(
+      3,
+    );
     expect((await failed.boundingBox())!.height).toBeLessThan(110);
     await assertNoOverflow();
     await page.screenshot({
       fullPage: true,
       path: testInfo.outputPath("records.png"),
     });
-    const writes: string[] = [];
-    page.on("request", (request) => {
-      if (request.url().includes("/api/") && request.method() !== "GET")
-        writes.push(request.method());
-    });
-    const detailId = await details.getAttribute("aria-controls");
-    await details.focus();
-    await page.keyboard.press("Enter");
-    const evidence = page.locator(`[id="${detailId}"]`);
-    await expect(
-      evidence.getByRole("heading", { name: "执行结果和时间" }),
-    ).toBeVisible();
-    await expect(
-      evidence.getByRole("heading", { name: "失败原因" }),
-    ).toBeVisible();
-    await expect(
-      evidence.getByRole("heading", { name: "下一步" }),
-    ).toBeVisible();
-    await expect(evidence.getByRole("heading")).toHaveCount(3);
-    await expect(evidence.getByText("来源目录不存在")).toBeVisible();
-    await expect(
-      evidence.getByText("检查来源目录和自动化范围设置"),
-    ).toBeVisible();
-    await expect(
-      evidence.getByText(
-        /后续处理|恢复|scope_root_missing|before_formal_execution|retry/,
-      ),
-    ).toHaveCount(0);
-    await evidence
-      .getByRole("heading", { name: "失败原因" })
-      .scrollIntoViewIfNeeded();
-    await expect(evidence.getByText("来源目录不存在")).toBeInViewport();
-    await evidence
-      .getByText("检查来源目录和自动化范围设置")
-      .scrollIntoViewIfNeeded();
-    await expect(
-      evidence.getByText("检查来源目录和自动化范围设置"),
-    ).toBeInViewport();
-    await assertNoOverflow();
-    await page.screenshot({
-      fullPage: true,
-      path: testInfo.outputPath("record-detail.png"),
-    });
-    await expect(evidence.getByText("2026-01-01T12:00:00+00:00")).toHaveCount(
-      2,
-    );
-    await expect(failed.getByRole("button")).toHaveCount(1);
-    await expect(
-      records.getByRole("button", {
-        name: /打开任务中心运行|打开定义设置/,
-        includeHidden: true,
-      }),
-    ).toHaveCount(0);
-    await expect(
-      records.getByRole("link", { includeHidden: true }),
-    ).toHaveCount(0);
-    await details.focus();
-    await page.keyboard.press("Enter");
-    await expect(evidence).toBeHidden();
-    expect(writes).toEqual([]);
 
     await expect(
       main.getByRole("button", { name: "全局设置", exact: true }),

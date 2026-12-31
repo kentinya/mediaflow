@@ -162,7 +162,6 @@ function definitionsPagePayload(
       basis: "exact_current_active",
       scope: "full_authorized_population",
     },
-    latestAdmittedRuns: {},
     query: {
       q: null,
       enabled: null,
@@ -784,20 +783,17 @@ describe("automation run-mode vocabulary", () => {
 });
 
 describe("records-only outcome decoding", () => {
-  it("keeps original raw fields and strictly decodes the display outcome", () => {
+  it("strictly decodes the five-column projection", () => {
     const model = normalizeAutomationRecordsPage(recordFixture);
     expect(model.items[0].recordOutcome.noWork).toBe(true);
     expect(model.items[1].recordOutcome.status).toBe("failed");
-    expect(model.items[1].status).toBe("failed");
-    expect(model.items[1].handling.state).toBe("unhandled");
+    expect(model.items[1].definitionId).toBe("missing");
   });
   it.each([
     undefined,
     null,
     { status: "partial_success" },
     { ...recordFixture.items[1].recordOutcome, noWork: true },
-    { ...recordFixture.items[1].recordOutcome, status: "running" },
-    { ...recordFixture.items[1].recordOutcome, failureReason: null },
     { ...recordFixture.items[0].recordOutcome, noWork: "true" },
     // Slice 48 RO-4: a completed record with zero successful files is legal
     // (the files failed/partial/skipped independently), so only a coerced

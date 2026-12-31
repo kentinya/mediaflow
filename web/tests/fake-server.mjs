@@ -5318,7 +5318,6 @@ function automationListDocument(
     inventoryCounts,
     // No manual Run once has been admitted in this fake population, so the
     // latest admitted run map is legitimately empty ("no execution yet").
-    latestAdmittedRuns: {},
     query: {
       q: searchParams.get("q") ?? null,
       enabled: null,

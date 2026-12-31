@@ -203,7 +203,6 @@ function listDocument(
       basis: "exact_current_active",
       scope: "full_authorized_population",
     },
-    latestAdmittedRuns: {},
     query: {
       q: null,
       enabled: null,

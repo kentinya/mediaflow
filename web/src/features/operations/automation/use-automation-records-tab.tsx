@@ -34,8 +34,6 @@ import {
   automationRecordsQueryOptions,
 } from "./automation-query";
 
-const EMPTY_RECORD_IDS: ReadonlySet<string> = new Set<string>();
-
 let automationRecordsEpochCounter = 0;
 function nextAutomationRecordsEpoch(): number {
   return (automationRecordsEpochCounter += 1);
@@ -46,22 +44,15 @@ export function useAutomationRecordsTab({
   tab,
   pendingTab,
   listKey,
-  cancelSwitch,
 }: {
   readonly token: string | null;
   readonly tab: AutomationTab;
   readonly pendingTab: AutomationTab | null;
   readonly listKey: string;
-  readonly cancelSwitch: () => void;
 }) {
   const queryClient = useQueryClient();
   const recordsReadbackFocusRef = useRef(false);
-  const [recordExpansion, setRecordExpansion] = useState<{
-    readonly ids: ReadonlySet<string>;
-    readonly last: string | null;
-  } | null>(null);
-  const expandedRecordIds = recordExpansion?.ids ?? EMPTY_RECORD_IDS;
-  const lastExpandedRecordId = recordExpansion?.last ?? null;
+  const recordsSectionRef = useRef<HTMLElement>(null);
   const [retainedRecords, setRetainedRecords] = useState<{
     readonly model: AutomationRecordsPage;
     readonly pages: number;
@@ -465,24 +456,9 @@ export function useAutomationRecordsTab({
       return;
     recordsReadbackFocusRef.current = false;
     window.requestAnimationFrame(() => {
-      const named =
-        lastExpandedRecordId === null
-          ? null
-          : document.querySelector<HTMLElement>(
-              `[data-automation-record-row="${lastExpandedRecordId}"] .mf-automation-record-expand`,
-            );
-      const expanded = document.querySelector<HTMLElement>(
-        '[aria-label="自动化执行记录"] .mf-automation-record-expand[aria-expanded="true"]',
-      );
-      (
-        named ??
-        expanded ??
-        document.querySelector<HTMLElement>(
-          '[aria-label="自动化执行记录"] .mf-automation-record-expand',
-        )
-      )?.focus({ preventScroll: true });
+      recordsSectionRef.current?.focus({ preventScroll: true });
     });
-  }, [lastExpandedRecordId, recordsQuery.isFetching, recordsReadbackPending]);
+  }, [recordsQuery.isFetching, recordsReadbackPending]);
 
   const content = (
     <AuthorizedReadBoundary
@@ -512,22 +488,7 @@ export function useAutomationRecordsTab({
           <RecordsTab
             page={data.model}
             scrollMemoryKey={listKey}
-            expandedRecordIds={expandedRecordIds}
-            onToggleRecord={(recordId) => {
-              cancelSwitch();
-              setRecordExpansion((current) => {
-                const ids = new Set(current?.ids);
-                let last = current?.last ?? null;
-                if (ids.has(recordId)) {
-                  ids.delete(recordId);
-                  if (last === recordId) last = null;
-                } else {
-                  ids.add(recordId);
-                  last = recordId;
-                }
-                return { ids, last };
-              });
-            }}
+            sectionRef={recordsSectionRef}
             loadMoreRef={recordsLoadMoreRef}
             hasMore={recordsHasNextPage}
             loadingMore={
@@ -576,8 +537,7 @@ export function useAutomationRecordsTab({
 function RecordsTab({
   page,
   scrollMemoryKey,
-  expandedRecordIds,
-  onToggleRecord,
+  sectionRef,
   loadMoreRef,
   hasMore,
   loadingMore,
@@ -586,8 +546,7 @@ function RecordsTab({
   onRetryTail,
 }: {
   readonly scrollMemoryKey: string;
-  readonly expandedRecordIds: ReadonlySet<string>;
-  readonly onToggleRecord: (recordId: string) => void;
+  readonly sectionRef: React.RefObject<HTMLElement | null>;
   readonly page: {
     readonly items: readonly AutomationRecordModel[];
   } | null;
@@ -602,11 +561,16 @@ function RecordsTab({
     return null;
   }
   return (
-    <section className="mf-count-section" aria-label="自动化执行记录">
+    <section
+      ref={sectionRef}
+      tabIndex={-1}
+      className="mf-count-section"
+      aria-label="自动化执行记录"
+    >
       {page.items.length === 0 ? (
         <StatusBanner variant="info" title="还没有执行记录">
           <p>
-            定时任务尚未到达执行时间，也没有手动运行一次；执行后会在这里显示原始结果。
+            定时任务尚未到达执行时间，也没有手动运行一次；执行后会在这里显示结果。
           </p>
         </StatusBanner>
       ) : (
@@ -630,12 +594,7 @@ function RecordsTab({
               </thead>
               <tbody>
                 {page.items.map((record) => (
-                  <AutomationRecordRow
-                    key={record.recordId}
-                    record={record}
-                    expanded={expandedRecordIds.has(record.recordId)}
-                    onToggle={onToggleRecord}
-                  />
+                  <AutomationRecordRow key={record.recordId} record={record} />
                 ))}
               </tbody>
             </table>

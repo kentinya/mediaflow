@@ -1067,17 +1067,9 @@ class SQLiteRuntimeFacade(SQLiteRuntimeBinding):
         SQLiteOperationsReadRepository.automation_run_metrics,
         lambda r: r.operations_reads.automation_run_metrics,
     )
-    automation_latest_admitted_runs = bind(
-        SQLiteOperationsReadRepository.automation_latest_admitted_runs,
-        lambda r: r.operations_reads.automation_latest_admitted_runs,
-    )
-    automation_linked_handling = bind(
-        SQLiteOperationsReadRepository.automation_linked_handling,
-        lambda r: r.operations_reads.automation_linked_handling,
-    )
-    automation_record_failure_evidence = bind(
-        SQLiteOperationsReadRepository.automation_record_failure_evidence,
-        lambda r: r.operations_reads.automation_record_failure_evidence,
+    automation_records_window = bind(
+        SQLiteOperationsReadRepository.automation_records_window,
+        lambda r: r.operations_reads.automation_records_window,
     )
     resolve_operations_run_link = bind(
         SQLiteOperationsReadRepository.resolve_operations_run_link,

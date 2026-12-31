@@ -9,6 +9,7 @@ from contextlib import closing
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from unittest.mock import patch
 
 from mediaflow.application.task_runtime import PersistentTaskCoordinator, TaskLockError
 from mediaflow.domain.task_persistence import (
@@ -121,9 +122,47 @@ class PersistentTaskTests(unittest.TestCase):
                     )
                 )
                 self.assertEqual(repository.schema_version, SCHEMA_VERSION)
+                index_name = "task_results_latest_item"
+                self.assertEqual(
+                    [("task_id", 0), ("item_id", 0), ("created_at", 1), ("result_id", 1)],
+                    [
+                        (row["name"], row["desc"])
+                        for row in repository._connection.execute(
+                            f"PRAGMA index_xinfo({index_name})"
+                        )
+                        if row["key"]
+                    ],
+                )
+                saved_results = repository.list_results(task.task_id)
+
+            # Simulate the supported pre-index layout without changing any rows.
+            with closing(sqlite3.connect(database)) as previous, previous:
+                previous.execute(f"DROP INDEX {index_name}")
+            original = database.read_bytes()
+            with (
+                patch(
+                    "mediaflow.infrastructure.sqlite_runtime_schema._migrate_account_session_modes",
+                    side_effect=sqlite3.OperationalError("injected initialization failure"),
+                ),
+                self.assertRaisesRegex(sqlite3.OperationalError, "injected initialization failure"),
+            ):
+                SQLiteTaskRepository(database)
+            self.assertEqual(original, database.read_bytes())
+
             with SQLiteTaskRepository(database) as reopened:
                 self.assertEqual(reopened.get_task(task.task_id), task)
                 self.assertEqual(reopened.list_items(task.task_id)[0].source_path, item.source_path)
+                self.assertEqual(saved_results, reopened.list_results(task.task_id))
+                self.assertIn(
+                    index_name,
+                    [
+                        row["name"]
+                        for row in reopened._connection.execute("PRAGMA index_list(task_results)")
+                    ],
+                )
+                self.assertEqual(
+                    [], reopened._connection.execute("PRAGMA foreign_key_check").fetchall()
+                )
                 result = reopened.list_results(task.task_id)[0]
                 self.assertEqual(result.title, "千与千寻")
                 self.assertEqual(result.recognition_type, "C")

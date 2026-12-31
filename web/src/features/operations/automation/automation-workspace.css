@@ -1,5 +1,5 @@
 /* Automation uses the same content start, field palette and flat tabs as the
-   neighboring task center and Files workspaces. Evidence remains opt-in. */
+   neighboring task center and Files workspaces. */
 .mf-automation-workspace {
   min-width: 0;
 }
@@ -64,9 +64,6 @@
 .mf-automation-col-next {
   width: 10%;
 }
-.mf-automation-col-result {
-  width: 13%;
-}
 .mf-automation-col-actions {
   width: 21%;
 }
@@ -77,64 +74,13 @@
   padding: 6px 10px;
   font-size: 0.85rem;
 }
-.mf-automation-record-evidence {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 16px 24px;
-  padding: 10px;
-  font-size: 0.9rem;
-  overflow-wrap: anywhere;
-}
-.mf-automation-record-evidence h3 {
-  margin: 0 0 8px;
-  font-size: 0.95rem;
-}
-.mf-automation-record-detail {
-  background: var(--theme-panel);
-}
-.mf-automation-record-row {
-  cursor: pointer;
-}
-.mf-automation-record-row:hover {
-  background: color-mix(in srgb, var(--theme-raise) 55%, transparent);
-}
-.mf-automation-record-expand {
-  display: inline-flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  width: 100%;
-  min-width: 0;
-  padding: 0;
-  border: 0;
-  color: var(--theme-ink);
-  background: transparent;
-  font: inherit;
-  font-weight: 650;
-  text-align: left;
-  cursor: pointer;
-}
-.mf-automation-record-expand:focus-visible {
-  outline: 2px solid var(--theme-primary);
-  outline-offset: 3px;
-}
 @media (max-width: 700px) {
-  .mf-automation-record-evidence {
-    grid-template-columns: minmax(0, 1fr);
-  }
   .mf-automation-workspace .mf-dashboard-head {
     flex-direction: column;
   }
   .mf-automation-workspace
     .mf-automation-table:not(.mf-automation-definitions-table) {
-    min-width: 820px;
-  }
-  /* Detail copy stays readable when keyboard focus scrolls to the action column. */
-  .mf-automation-record-evidence {
-    position: sticky;
-    left: 0;
-    width: calc(100vw - 52px);
-    max-width: 100%;
+    min-width: 40rem;
   }
 }
 

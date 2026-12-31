@@ -106,7 +106,9 @@ test("[PATCH-20261215-1] the Operations landing links the Automation workspace w
   await expect(row).toBeVisible();
   await expect(row.getByText(/每隔 3600 秒/)).toBeVisible();
   await expect(row.getByText("source", { exact: true })).toBeVisible();
-  await expect(row.getByText("尚无执行")).toBeVisible();
+  await expect(
+    page.getByRole("columnheader", { name: "最近结果" }),
+  ).toHaveCount(0);
   // A published definition advertises its own definition-bound Run once; the
   // retired standalone Preview product has no control anywhere in the row.
   await expect(row.getByRole("button", { name: "运行一次" })).toBeVisible();

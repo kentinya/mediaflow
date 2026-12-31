@@ -3933,61 +3933,20 @@ def automation_record_evidence(
     page uses, through the real repository, and never mutates anything.
     """
 
-    arguments: dict[str, object] = {
-        "limit": 100,
-        "automation_admissions": True,
-        "record_evidence": True,
+    window = state.repository.automation_records_window(limit=100, definition_id=definition_id)
+    record = next((item for item in window.page if item.run_id == run_id), None)
+    return {
+        "total": window.total,
+        "population": [item.run_id for item in window.page],
+        "record": None
+        if record is None
+        else {
+            "status": record.status,
+            "successItems": record.success_items,
+            "executionStartedAt": record.started_at,
+            "executionFinishedAt": record.finished_at,
+        },
     }
-    if definition_id:
-        arguments["definition_id"] = definition_id
-    try:
-        window = state.repository.operations_runs_window(**arguments)
-    except Exception as error:  # pragma: no cover - diagnostic only
-        return {"available": False, "reason": str(error)}
-    page = list(window.page)
-    document: dict[str, object] = {
-        "available": True,
-        "total": int(window.total),
-        "statusCounts": dict(window.status_counts),
-        "population": [item.run_id for item in page],
-        "definitionId": definition_id,
-        "sideEffects": "none",
-    }
-    if run_id:
-        record = next((item for item in page if item.task_id == run_id), None)
-        if record is None:
-            document["record"] = None
-        else:
-            document["record"] = {
-                "runId": record.run_id,
-                "taskId": record.task_id,
-                "status": record.status.value,
-                "organized": record.organized_successfully,
-                "successItems": record.organization_success_items,
-                "uncertainSuccessItems": record.uncertain_success_items,
-                "admittedItemBound": record.admitted_item_bound,
-                "reachedItemBound": record.reached_item_bound,
-            }
-            # The same real read the browser's records page consumes: the
-            # per-original-item handling coverage and the concrete failure
-            # evidence, so a native assertion can compare exact numbers instead
-            # of scraping rendered Chinese text.
-            if record.task_id:
-                handling = state.repository.automation_linked_handling((record.task_id,))
-                document["handling"] = handling.get(record.task_id)
-                evidence = state.repository.automation_record_failure_evidence((record.task_id,))
-                document["failureEvidence"] = evidence.get(record.task_id)
-                from mediaflow.application.automation_record_display import (
-                    automation_record_display,
-                )
-
-                document["recordOutcome"] = automation_record_display(
-                    record, evidence.get(record.task_id)
-                )
-                original = record.automation_record_evidence or {}
-                document["recordStartedAt"] = original.get("record_started_at")
-                document["recordFinishedAt"] = original.get("record_finished_at")
-    return document
 
 
 def seed_automation_record_page(state: AppState, *, runs: int = 26) -> dict[str, object]:
@@ -4043,7 +4002,7 @@ def seed_automation_record_page(state: AppState, *, runs: int = 26) -> dict[str,
     # The admitted-run population is read through the same bounded window the
     # Automation records page uses, so this reports the real record total the
     # browser will see rather than one definition's occurrence count.
-    window = state.repository.operations_runs_window(limit=100, automation_admissions=True)
+    window = state.repository.automation_records_window(limit=100)
     return {
         "emitted": emitted,
         "recordTotal": int(window.total),

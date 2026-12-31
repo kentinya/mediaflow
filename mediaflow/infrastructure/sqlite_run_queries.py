@@ -59,18 +59,15 @@ def _sql_string(value: str) -> str:
     return "'" + value.replace("'", "''") + "'"
 
 
-#: The per-item original-stage evidence expressions shared by the write-once
-#: freeze (``task_initial_executions``) and the Automation records read model,
-#: so one durable vocabulary can never disagree with itself.  Aliases: ``i`` is
-#: the TaskItem row and ``r`` its latest Result (or NULL when none exists).
-#: The frozen write evaluates these expressions inside the claim-fenced
-#: transaction that publishes the stage's end, so the frozen counts describe
-#: exactly the item states that stage published.
-TASK_ITEM_STAGE_EVIDENCE_SELECT = """
-                    COALESCE(lower(r.status), i.status) AS disposition,
-                    CASE WHEN r.effect_certainty = 'verified_complete'
+# Aliases: i is the TaskItem and r is its latest Result, or NULL.
+# Share the primary-success rule with the write-once first-stage evidence.
+LATEST_RESULT_SUCCEEDED_SQL = """CASE WHEN r.effect_certainty = 'verified_complete'
                          AND lower(r.status) = 'success' THEN 1
-                         WHEN r.primary_completed = 1 THEN 1 ELSE 0 END AS succeeded,
+                         WHEN r.primary_completed = 1 THEN 1 ELSE 0 END"""
+
+TASK_ITEM_STAGE_EVIDENCE_SELECT = f"""
+                    COALESCE(lower(r.status), i.status) AS disposition,
+                    {LATEST_RESULT_SUCCEEDED_SQL} AS succeeded,
                     CASE WHEN r.effect_certainty IN ('unknown', 'attempted_unverified')
                          OR (json_valid(r.uncertain_effects) AND
                              json_array_length(r.uncertain_effects) > 0)
@@ -117,7 +114,7 @@ TASK_ITEM_STAGE_EVIDENCE_SELECT = """
 """
 
 
-# The same original-admission population drives pages, counts, metrics and latest runs.
+# The same original-admission population drives pages, counts and metrics.
 # Follow-ups are excluded by durable lineage, even when they inherit the definition origin.
 
 
@@ -389,7 +386,7 @@ def run_query_clauses(
         # Files/CLI Job, a standalone manual organize Task, a preparation-
         # only discovery/analysis and a rejected or blocked attempt (never
         # admitted at all) are therefore excluded from original-run counts,
-        # pages, metrics and latest-outcome selection.
+        # pages and metrics.
         #
         # A durable follow-up is excluded from the *original* population by
         # its own persisted recovery lineage (see
@@ -452,7 +449,7 @@ def ranked_run_results_sql(task_id_sql: str) -> str:
     """
 
 
-def run_query_sql() -> str:
+def run_query_sql(*, include_result_evidence: bool = True) -> str:
     """One derived, deduplicated run population as a subquery.
 
     The population is the Task itself plus its admission-written display
@@ -534,99 +531,9 @@ def run_query_sql() -> str:
         for problem in RECOVERY_PROBLEM_TYPES
     }
     problem_file_sql = {problem: task_item_count(problem) for problem in RECOVERY_PROBLEM_TYPES}
-    # -- Aggregate recovered completion (B46.4-02, amended by A48-01) -----
-    #
-    # A48-01: the current supported durable Task flow status is the
-    # backend authority.  A flow that really failed or stayed partial is
-    # NEVER relabelled completed by file/recovery evidence — verified
-    # effects stay independent item facts (``success_items`` and the
-    # record's file counts) beside the honest failed flow.  The only
-    # remaining recovered-completion projection marks a flow that *did*
-    # durably complete through an exact same-Task recovery: it requires
-    # the real completed flow status AND the proven per-item recovery
-    # evidence below, so a mere completed status or a cleared problem set
-    # can never claim "恢复成功" on its own.
-    #
-    # The whole necessary primary population is still enumerated and each
-    # member must prove its own organizing effect:
-    #
-    # - the item's own latest Result really organized it (verified effect
-    #   certainty, no uncertain effect), or
-    # - the exact verified-follow-up evidence (source, pin, lineage and
-    #   completed effect certainty — the same predicate the per-item read
-    #   uses) proves *this* item's original source was really organized.
-    #
-    # Every other disposition is an item without success proof, and it
-    # blocks the projection instead of being skipped over: an ignored,
-    # skipped or cancelled item was deliberately *not* organized, a
-    # pending/processing/paused item is still owed, and a failed/partial/
-    # uncertain item keeps its own honest effect.  A purely technical
-    # follow-up failure is likewise no success proof.
-    #
-    # Nothing here is inferred from a sibling's success, a child Task's
-    # totals, a single analysis or a consumed marker: an item either has its
-    # own verified effect or the run keeps its honest flow state.
-    verified_follow_up = verified_recovery_follow_up_sql("recovery_items")
-    verified_own_effect = _verified_own_effect_sql("recovery_items")
-    recovered_success = (
-        "task_status.task_id IS NOT NULL "
-        "AND task_status.status = 'completed' "
-        "AND NOT EXISTS (SELECT 1 FROM recognition_reviews recoverable_recognition "
-        "WHERE recoverable_recognition.item_id IN ("
-        "SELECT pending_item.item_id FROM task_items pending_item "
-        f"WHERE pending_item.task_id = {task_identity}) "
-        "AND recoverable_recognition.status = 'pending') "
-        "AND NOT EXISTS (SELECT 1 FROM metadata_reviews recoverable_metadata "
-        "WHERE recoverable_metadata.item_id IN ("
-        "SELECT pending_item.item_id FROM task_items pending_item "
-        f"WHERE pending_item.task_id = {task_identity}) "
-        "AND recoverable_metadata.status = 'pending') "
-        "AND NOT EXISTS (SELECT 1 FROM metadata_corrections recoverable_correction "
-        "WHERE recoverable_correction.item_id IN ("
-        "SELECT pending_item.item_id FROM task_items pending_item "
-        f"WHERE pending_item.task_id = {task_identity}) "
-        "AND recoverable_correction.status = 'pending') "
-        "AND NOT EXISTS (SELECT 1 FROM classification_reviews recoverable_classification "
-        "WHERE recoverable_classification.item_id IN ("
-        "SELECT pending_item.item_id FROM task_items pending_item "
-        f"WHERE pending_item.task_id = {task_identity}) "
-        "AND recoverable_classification.status = 'pending') "
-        "AND NOT EXISTS (SELECT 1 FROM conflict_confirmations recoverable_conflict "
-        "WHERE recoverable_conflict.item_id IN ("
-        "SELECT pending_item.item_id FROM task_items pending_item "
-        f"WHERE pending_item.task_id = {task_identity}) "
-        "AND recoverable_conflict.status = 'pending') "
-        "AND NOT EXISTS (SELECT 1 FROM task_items recovery_items "
-        f"WHERE recovery_items.task_id = {task_identity} "
-        "AND recovery_items.source_path NOT LIKE '%.srt' "
-        "AND recovery_items.source_path NOT LIKE '%.ass' "
-        "AND recovery_items.source_path NOT LIKE '%.ssa' "
-        "AND recovery_items.source_path NOT LIKE '%.vtt' "
-        "AND recovery_items.source_path NOT LIKE '%.sub' "
-        "AND recovery_items.source_path NOT LIKE '%.sup' "
-        "AND recovery_items.source_path NOT LIKE '%.nfo' "
-        "AND recovery_items.source_path NOT LIKE '%.jpg' "
-        "AND recovery_items.source_path NOT LIKE '%.png' "
-        f"AND NOT ({verified_follow_up}) "
-        f"AND NOT ({verified_own_effect})) "
-        "AND (EXISTS (SELECT 1 FROM manual_recovery_preparations recovered_summary "
-        "WHERE recovered_summary.status = 'confirmed' "
-        "AND recovered_summary.source_task_id = task_status.task_id)"
-        # Files recovery uses the Task's own linked Preview instead of a
-        # separate recovery summary row. Require a saved decision and a
-        # verified execution on the same item, not another file's result.
-        " OR EXISTS (SELECT 1 FROM media_discoveries recovered_files "
-        "JOIN manual_execution_items recovered_item "
-        "ON recovered_item.task_id = recovered_files.organize_task_id "
-        "JOIN task_items decided_item ON decided_item.item_id = recovered_item.task_item_id "
-        "AND decided_item.task_id = recovered_item.task_id "
-        "WHERE recovered_files.organize_task_id = task_status.task_id "
-        "AND recovered_item.result_id IS NOT NULL "
-        "AND recovered_item.effect_certainty = 'verified_complete' "
-        f"AND {native_current_decision_kind_sql('decided_item')} IS NOT NULL))"
-    )
     document = f"""
         SELECT runs.*,
+               task_status.task_id AS resolved_task_id,
                task_status.status AS linked_task_status,
                COALESCE(task_status.command, runs.anchor_command) AS effective_command,
                CASE
@@ -752,108 +659,6 @@ def run_query_sql() -> str:
                    AS execution_started_at,
                COALESCE(task_status.completed_at, runs.job_completed_at)
                    AS execution_finished_at,
-               -- Durable item evidence behind the published outcome: a
-               -- ``success`` item whose latest Result proves the effect
-               -- (or carries no uncertainty) is organized work; a
-               -- success item whose latest Result still declares an
-               -- uncertain effect is counted separately and never
-               -- treated as proven success.
-               (SELECT COUNT(*) FROM task_items success_items
-                WHERE success_items.task_id = {task_identity}
-                AND success_items.status = 'success'
-                AND COALESCE((
-                    SELECT latest_success.effect_certainty
-                    FROM task_results latest_success
-                    WHERE latest_success.item_id = success_items.item_id
-                      AND latest_success.task_id = success_items.task_id
-                    ORDER BY latest_success.created_at DESC,
-                             latest_success.result_id DESC
-                    LIMIT 1
-                ), 'unknown') NOT IN ('attempted_unverified', 'unknown')
-               ) AS organization_success_items,
-               (SELECT COUNT(*) FROM task_items uncertain_items
-                WHERE uncertain_items.task_id = {task_identity}
-                AND uncertain_items.status = 'success'
-                AND COALESCE((
-                    SELECT latest_uncertain.effect_certainty
-                    FROM task_results latest_uncertain
-                    WHERE latest_uncertain.item_id = uncertain_items.item_id
-                      AND latest_uncertain.task_id = uncertain_items.task_id
-                    ORDER BY latest_uncertain.created_at DESC,
-                             latest_uncertain.result_id DESC
-                    LIMIT 1
-                ), 'unknown') IN ('attempted_unverified', 'unknown')
-               ) AS uncertain_success_items,
-               -- Slice 48 RO-3: the ended list's honest per-file outcome
-               -- summary reads the durable item statuses, independently of
-               -- the Task flow status.  A completed flow with ten failed
-               -- files keeps both facts readable.
-               (SELECT COUNT(*) FROM task_items summary_items
-                WHERE summary_items.task_id = {task_identity}
-                AND summary_items.status = 'success'
-               ) AS success_items,
-               (SELECT COUNT(*) FROM task_items summary_partial
-                WHERE summary_partial.task_id = {task_identity}
-                AND summary_partial.status = 'partial'
-               ) AS partial_items,
-               -- The two independent caveat facets: a file whose latest
-               -- Result still declares an unknown/unverified effect, and a
-               -- settled file whose attempt ended without any Result row.
-               (SELECT COUNT(*) FROM task_items effect_items
-                LEFT JOIN task_results effect_results
-                    ON effect_results.item_id = effect_items.item_id
-                    AND effect_results.task_id = effect_items.task_id
-                WHERE effect_items.task_id = {task_identity}
-                AND effect_items.status IN (
-                    'success', 'partial', 'failed'
-                )
-                AND effect_results.result_id = (
-                    SELECT latest_effects.result_id FROM task_results latest_effects
-                    WHERE latest_effects.item_id = effect_items.item_id
-                      AND latest_effects.task_id = effect_items.task_id
-                    ORDER BY latest_effects.created_at DESC,
-                             latest_effects.result_id DESC LIMIT 1
-                )
-                AND COALESCE(effect_results.effect_certainty, 'unknown') IN (
-                    'unknown', 'attempted_unverified'
-                )
-               ) AS uncertain_effect_items,
-               (SELECT COUNT(*) FROM task_items missing_items
-                LEFT JOIN task_results missing_results
-                    ON missing_results.item_id = missing_items.item_id
-                    AND missing_results.task_id = missing_items.task_id
-                    AND missing_items.stage <> '{TECHNICAL_STOP_STAGE}'
-                WHERE missing_items.task_id = {task_identity}
-                AND missing_items.status IN (
-                    'success', 'partial', 'failed'
-                )
-                AND missing_results.result_id IS NULL
-               ) AS missing_result_items,
-               CASE WHEN task_status.task_id IS NOT NULL THEN (
-                   WITH latest AS ({ranked_run_results_sql("task_status.task_id")})
-                   SELECT json_object(
-                       'success', COUNT(CASE WHEN i.status = 'success'
-                            AND r.effect_certainty = 'verified_complete' THEN 1 END),
-                       'partial', COUNT(CASE WHEN i.status = 'partial'
-                            AND r.effect_certainty IN ('verified_complete', 'none')
-                            THEN 1 END),
-                       'failed', COUNT(CASE WHEN i.status = 'failed'
-                            AND r.effect_certainty IN ('verified_complete', 'none')
-                            THEN 1 END),
-                       'uncertain', COUNT(CASE WHEN r.result_id IS NOT NULL AND (
-                            r.effect_certainty NOT IN ('verified_complete', 'none')
-                            OR (i.status = 'success'
-                                AND r.effect_certainty <> 'verified_complete')
-                       ) THEN 1 END),
-                       'missing', COUNT(CASE WHEN r.result_id IS NULL THEN 1 END)
-                   )
-                   FROM task_items i
-                   LEFT JOIN latest r ON r.item_id = i.item_id
-                       AND r.attempt_order = 1 AND r.status = i.status
-                       AND i.stage <> '{TECHNICAL_STOP_STAGE}'
-                   WHERE i.task_id = task_status.task_id
-                     AND i.status IN ('success', 'partial', 'failed')
-               ) END AS file_result_counts,
                CASE
                    -- A48-01: the durable supported Task flow status is the
                    -- one flow authority.  A recovered completion is no
@@ -889,15 +694,6 @@ def run_query_sql() -> str:
                        runs.anchor_status
                    ELSE 'unknown'
                END AS derived_status,
-               -- Whether this completed run reached its completion only
-               -- because an exact persisted recovery really finished every
-               -- necessary item (A48-01: real flow completion AND proven
-               -- file recovery are both required).  Published separately so
-               -- the UI can say "已完成（恢复成功）" instead of pretending
-               -- the original attempt always succeeded.  A failed/partial
-               -- flow never publishes it, whatever its file effects prove.
-               CASE WHEN {recovered_success} THEN 1 ELSE 0 END
-                   AS recovered_completion,
                -- The durable trigger, derived from admission-written
                -- identity only and with exactly the precedence
                -- :meth:`_operations_run_overview` applies, so the SQL
@@ -976,7 +772,7 @@ def run_query_sql() -> str:
         )
     """
     label_sql = command_label_sql("projected.effective_command")
-    return f"""
+    projection = f"""
         SELECT projected.*,
                COALESCE(mf_run_search_text(projected.anchor_id), '') || ' ' ||
                    COALESCE(mf_run_search_text(projected.effective_scope), '') || ' ' ||
@@ -991,126 +787,214 @@ def run_query_sql() -> str:
         FROM ( {document} ) projected
     """
 
+    return run_result_evidence_sql(projection) if include_result_evidence else projection
 
-def automation_record_query_sql(document: str) -> str:
-    """Records-only original outcomes, before filtering/counting/paging.
 
-    No recovery lineage, Storage traversal, or new historical store. Results
-    belong to this exact Task, including attached-file dispositions. Missing
-    or inconsistent proof is unknown, never an inferred success/failure.
+def run_result_evidence_sql(document: str) -> str:
+    """Enrich run rows with file outcomes and exact recovery proof.
 
-    A Task whose FIRST automatic execution stage already ended carries its
-    own write-once ``task_initial_executions`` row (schema 57): the record
-    then expresses that original stage's own outcome, real window and item
-    evidence instead of the Task's current aggregate, so a later same-Task
-    recovery can never rewrite the original result or its times.  A row
-    without that evidence keeps reading the durable current facts — the
-    migration never reconstructs a historical stage it cannot prove.
+    These fields describe the selected runs, never their membership, status,
+    ordering or cursor. Inventory pages can bound the input before computing them.
     """
-    settled_dispositions = "('success', 'failed', 'partial', 'skipped', 'ignored', 'cancelled')"
+    task_identity = "COALESCE(run.linked_task_id, run.transfer_task_id, run.anchor_id)"
+    # -- Aggregate recovered completion (B46.4-02, amended by A48-01) -----
+    #
+    # A48-01: the current supported durable Task flow status is the
+    # backend authority.  A flow that really failed or stayed partial is
+    # NEVER relabelled completed by file/recovery evidence — verified
+    # effects stay independent item facts (``success_items`` and the
+    # record's file counts) beside the honest failed flow.  The only
+    # remaining recovered-completion projection marks a flow that *did*
+    # durably complete through an exact same-Task recovery: it requires
+    # the real completed flow status AND the proven per-item recovery
+    # evidence below, so a mere completed status or a cleared problem set
+    # can never claim "恢复成功" on its own.
+    #
+    # The whole necessary primary population is still enumerated and each
+    # member must prove its own organizing effect:
+    #
+    # - the item's own latest Result really organized it (verified effect
+    #   certainty, no uncertain effect), or
+    # - the exact verified-follow-up evidence (source, pin, lineage and
+    #   completed effect certainty — the same predicate the per-item read
+    #   uses) proves *this* item's original source was really organized.
+    #
+    # Every other disposition is an item without success proof, and it
+    # blocks the projection instead of being skipped over: an ignored,
+    # skipped or cancelled item was deliberately *not* organized, a
+    # pending/processing/paused item is still owed, and a failed/partial/
+    # uncertain item keeps its own honest effect.  A purely technical
+    # follow-up failure is likewise no success proof.
+    #
+    # Nothing here is inferred from a sibling's success, a child Task's
+    # totals, a single analysis or a consumed marker: an item either has its
+    # own verified effect or the run keeps its honest flow state.
+    verified_follow_up = verified_recovery_follow_up_sql("recovery_items")
+    verified_own_effect = _verified_own_effect_sql("recovery_items")
+    recovered_success = (
+        "run.resolved_task_id IS NOT NULL "
+        "AND run.linked_task_status = 'completed' "
+        "AND NOT EXISTS (SELECT 1 FROM recognition_reviews recoverable_recognition "
+        "WHERE recoverable_recognition.item_id IN ("
+        "SELECT pending_item.item_id FROM task_items pending_item "
+        f"WHERE pending_item.task_id = {task_identity}) "
+        "AND recoverable_recognition.status = 'pending') "
+        "AND NOT EXISTS (SELECT 1 FROM metadata_reviews recoverable_metadata "
+        "WHERE recoverable_metadata.item_id IN ("
+        "SELECT pending_item.item_id FROM task_items pending_item "
+        f"WHERE pending_item.task_id = {task_identity}) "
+        "AND recoverable_metadata.status = 'pending') "
+        "AND NOT EXISTS (SELECT 1 FROM metadata_corrections recoverable_correction "
+        "WHERE recoverable_correction.item_id IN ("
+        "SELECT pending_item.item_id FROM task_items pending_item "
+        f"WHERE pending_item.task_id = {task_identity}) "
+        "AND recoverable_correction.status = 'pending') "
+        "AND NOT EXISTS (SELECT 1 FROM classification_reviews recoverable_classification "
+        "WHERE recoverable_classification.item_id IN ("
+        "SELECT pending_item.item_id FROM task_items pending_item "
+        f"WHERE pending_item.task_id = {task_identity}) "
+        "AND recoverable_classification.status = 'pending') "
+        "AND NOT EXISTS (SELECT 1 FROM conflict_confirmations recoverable_conflict "
+        "WHERE recoverable_conflict.item_id IN ("
+        "SELECT pending_item.item_id FROM task_items pending_item "
+        f"WHERE pending_item.task_id = {task_identity}) "
+        "AND recoverable_conflict.status = 'pending') "
+        "AND NOT EXISTS (SELECT 1 FROM task_items recovery_items "
+        f"WHERE recovery_items.task_id = {task_identity} "
+        "AND recovery_items.source_path NOT LIKE '%.srt' "
+        "AND recovery_items.source_path NOT LIKE '%.ass' "
+        "AND recovery_items.source_path NOT LIKE '%.ssa' "
+        "AND recovery_items.source_path NOT LIKE '%.vtt' "
+        "AND recovery_items.source_path NOT LIKE '%.sub' "
+        "AND recovery_items.source_path NOT LIKE '%.sup' "
+        "AND recovery_items.source_path NOT LIKE '%.nfo' "
+        "AND recovery_items.source_path NOT LIKE '%.jpg' "
+        "AND recovery_items.source_path NOT LIKE '%.png' "
+        f"AND NOT ({verified_follow_up}) "
+        f"AND NOT ({verified_own_effect})) "
+        "AND (EXISTS (SELECT 1 FROM manual_recovery_preparations recovered_summary "
+        "WHERE recovered_summary.status = 'confirmed' "
+        "AND recovered_summary.source_task_id = run.resolved_task_id)"
+        # Files recovery uses the Task's own linked Preview instead of a
+        # separate recovery summary row. Require a saved decision and a
+        # verified execution on the same item, not another file's result.
+        " OR EXISTS (SELECT 1 FROM media_discoveries recovered_files "
+        "JOIN manual_execution_items recovered_item "
+        "ON recovered_item.task_id = recovered_files.organize_task_id "
+        "JOIN task_items decided_item ON decided_item.item_id = recovered_item.task_item_id "
+        "AND decided_item.task_id = recovered_item.task_id "
+        "WHERE recovered_files.organize_task_id = run.resolved_task_id "
+        "AND recovered_item.result_id IS NOT NULL "
+        "AND recovered_item.effect_certainty = 'verified_complete' "
+        f"AND {native_current_decision_kind_sql('decided_item')} IS NOT NULL))"
+    )
+
     return f"""
-        WITH latest AS (
-            SELECT r.*, ROW_NUMBER() OVER (
-                PARTITION BY task_id, item_id
-                ORDER BY created_at DESC, result_id DESC
-            ) AS rank FROM task_results r
-        ), item_evidence AS (
-            SELECT i.task_id,
-                {TASK_ITEM_STAGE_EVIDENCE_SELECT}
-            FROM task_items i LEFT JOIN latest r
-                ON r.task_id = i.task_id AND r.item_id = i.item_id AND r.rank = 1
-        ), evidence AS (
-            SELECT task_id, COUNT(*) AS item_count,
-                SUM(succeeded) AS success_count, SUM(uncertain) AS uncertain_count,
-                SUM(partial_effect) AS partial_effect_count,
-                SUM(CASE WHEN disposition = 'success' THEN 1 ELSE 0 END)
-                    AS success_status_count,
-                SUM(CASE WHEN disposition = 'partial' THEN 1 ELSE 0 END)
-                    AS partial_count,
-                SUM(CASE WHEN disposition = 'failed' THEN 1 ELSE 0 END)
-                    AS failed_status_count,
-                SUM(CASE WHEN disposition IN ('skipped', 'ignored') THEN 1 ELSE 0 END)
-                    AS skipped_count,
-                SUM(CASE WHEN disposition = 'cancelled' THEN 1 ELSE 0 END) AS cancelled_count,
-                SUM(CASE WHEN disposition = 'failed' THEN 1 ELSE 0 END)
-                    AS failed_count,
-                SUM(attachment_failed) AS attachment_failed_count,
-                SUM(CASE WHEN missing_result AND disposition IN {settled_dispositions}
-                    THEN 1 ELSE 0 END) AS missing_result_count,
-                SUM(CASE WHEN unreadable OR attachment_unreadable OR disposition NOT IN
-                    {settled_dispositions}
-                    THEN 1 ELSE 0 END) AS unreadable_count,
-                SUM(CASE WHEN disposition NOT IN {settled_dispositions}
-                    THEN 1 ELSE 0 END) AS waiting_count
-            FROM item_evidence GROUP BY task_id
-        ), original AS (
-            SELECT population.*,
-                COALESCE(frozen.item_count, e.item_count) AS item_count,
-                COALESCE(frozen.success_count, e.success_count) AS success_count,
-                COALESCE(frozen.uncertain_count, e.uncertain_count) AS uncertain_count,
-                COALESCE(frozen.partial_effect_count, e.partial_effect_count)
-                    AS partial_effect_count,
-                e.success_status_count AS success_status_count,
-                e.partial_count AS partial_count,
-                e.failed_status_count AS failed_status_count,
-                COALESCE(frozen.skipped_count, e.skipped_count) AS skipped_count,
-                COALESCE(frozen.cancelled_count, e.cancelled_count) AS cancelled_count,
-                COALESCE(frozen.failed_count, e.failed_count) AS failed_count,
-                COALESCE(frozen.attachment_failed_count, e.attachment_failed_count)
-                    AS attachment_failed_count,
-                COALESCE(e.missing_result_count, 0) AS missing_result_count,
-                COALESCE(frozen.unreadable_count, e.unreadable_count) AS unreadable_count,
-                COALESCE(frozen.waiting_count, e.waiting_count) AS waiting_count,
-                -- A48-01: the record's CURRENT explanation must read the
-                -- same Task's current durable item evidence.  The frozen
-                -- initial-stage row above stays the preserved historical
-                -- window/attempt facts, but its old waiting/unreadable or
-                -- zero-success counts are never published as the current
-                -- failure reason or current file result of this Task.
-                e.waiting_count AS current_waiting_count,
-                e.unreadable_count AS current_unreadable_count,
-                e.success_count AS current_success_count,
-                frozen.started_at AS record_started_at,
-                frozen.finished_at AS record_finished_at,
-                -- Slice 48 RO-4: the record's own outcome is the exact
-                -- current durable Task flow status the Task Center reads —
-                -- never a file-derived aggregate and never a relabelled
-                -- legacy value for current work.  A completed Task with ten
-                -- failed files reads completed here, with those file facts
-                -- staying in the independent item evidence.  A legacy row
-                -- without a linked Task keeps its anchor/Job evidence, and
-                -- a legacy partial_success/paused aggregate is unavailable
-                -- evidence instead of being silently promoted into a
-                -- current flow status.
-                CASE WHEN linked_task_status = 'pending' THEN 'pending'
-                     WHEN linked_task_status = 'running' THEN 'running'
-                     WHEN linked_task_status = 'completed' THEN 'completed'
-                     WHEN linked_task_status = 'failed' THEN 'failed'
-                     WHEN linked_task_status = 'cancelled' THEN 'cancelled'
-                     WHEN linked_task_status IS NULL AND anchor_status IS NOT NULL
-                          AND run_kind = 'discovery' THEN
-                          CASE anchor_status
-                              WHEN 'queued' THEN 'pending'
-                              WHEN 'running' THEN 'running'
-                              WHEN 'waiting_stability' THEN 'waiting'
-                              WHEN 'completed' THEN 'completed'
-                              WHEN 'partial_success' THEN 'completed'
-                              WHEN 'failed' THEN 'failed'
-                              ELSE 'cancelled'
-                          END
-                     ELSE 'unknown'
-                END AS original_status
-            FROM ({document}) population LEFT JOIN evidence e
-                ON e.task_id = COALESCE(linked_task_id, transfer_task_id, anchor_id)
-            LEFT JOIN task_initial_executions frozen
-                ON frozen.task_id = COALESCE(linked_task_id, transfer_task_id, anchor_id)
-        ) SELECT original.*,
-            CASE WHEN original_status IN ('pending', 'running', 'waiting')
-                     THEN original_status
-                 WHEN original_status IN ('completed', 'failed', 'cancelled')
-                     THEN original_status
-                 ELSE 'unknown' END AS record_outcome
-        FROM original
+        SELECT run.*,
+               -- Durable item evidence behind the published outcome: a
+               -- ``success`` item whose latest Result proves the effect
+               -- (or carries no uncertainty) is organized work; a
+               -- success item whose latest Result still declares an
+               -- uncertain effect is counted separately and never
+               -- treated as proven success.
+               (SELECT COUNT(*) FROM task_items success_items
+                WHERE success_items.task_id = {task_identity}
+                AND success_items.status = 'success'
+                AND COALESCE((
+                    SELECT latest_success.effect_certainty
+                    FROM task_results latest_success
+                    WHERE latest_success.item_id = success_items.item_id
+                      AND latest_success.task_id = success_items.task_id
+                    ORDER BY latest_success.created_at DESC,
+                             latest_success.result_id DESC
+                    LIMIT 1
+                ), 'unknown') NOT IN ('attempted_unverified', 'unknown')
+               ) AS organization_success_items,
+               (SELECT COUNT(*) FROM task_items uncertain_items
+                WHERE uncertain_items.task_id = {task_identity}
+                AND uncertain_items.status = 'success'
+                AND COALESCE((
+                    SELECT latest_uncertain.effect_certainty
+                    FROM task_results latest_uncertain
+                    WHERE latest_uncertain.item_id = uncertain_items.item_id
+                      AND latest_uncertain.task_id = uncertain_items.task_id
+                    ORDER BY latest_uncertain.created_at DESC,
+                             latest_uncertain.result_id DESC
+                    LIMIT 1
+                ), 'unknown') IN ('attempted_unverified', 'unknown')
+               ) AS uncertain_success_items,
+               -- Slice 48 RO-3: the ended list's honest per-file outcome
+               -- summary reads the durable item statuses, independently of
+               -- the Task flow status.  A completed flow with ten failed
+               -- files keeps both facts readable.
+               (SELECT COUNT(*) FROM task_items summary_items
+                WHERE summary_items.task_id = {task_identity}
+                AND summary_items.status = 'success'
+               ) AS success_items,
+               (SELECT COUNT(*) FROM task_items summary_partial
+                WHERE summary_partial.task_id = {task_identity}
+                AND summary_partial.status = 'partial'
+               ) AS partial_items,
+               -- The two independent caveat facets: a file whose latest
+               -- Result still declares an unknown/unverified effect, and a
+               -- settled file whose attempt ended without any Result row.
+               (SELECT COUNT(*) FROM task_items effect_items
+                LEFT JOIN task_results effect_results
+                    ON effect_results.item_id = effect_items.item_id
+                    AND effect_results.task_id = effect_items.task_id
+                WHERE effect_items.task_id = {task_identity}
+                AND effect_items.status IN (
+                    'success', 'partial', 'failed'
+                )
+                AND effect_results.result_id = (
+                    SELECT latest_effects.result_id FROM task_results latest_effects
+                    WHERE latest_effects.item_id = effect_items.item_id
+                      AND latest_effects.task_id = effect_items.task_id
+                    ORDER BY latest_effects.created_at DESC,
+                             latest_effects.result_id DESC LIMIT 1
+                )
+                AND COALESCE(effect_results.effect_certainty, 'unknown') IN (
+                    'unknown', 'attempted_unverified'
+                )
+               ) AS uncertain_effect_items,
+               (SELECT COUNT(*) FROM task_items missing_items
+                LEFT JOIN task_results missing_results
+                    ON missing_results.item_id = missing_items.item_id
+                    AND missing_results.task_id = missing_items.task_id
+                    AND missing_items.stage <> '{TECHNICAL_STOP_STAGE}'
+                WHERE missing_items.task_id = {task_identity}
+                AND missing_items.status IN (
+                    'success', 'partial', 'failed'
+                )
+                AND missing_results.result_id IS NULL
+               ) AS missing_result_items,
+               CASE WHEN run.resolved_task_id IS NOT NULL THEN (
+                   WITH latest AS ({ranked_run_results_sql("run.resolved_task_id")})
+                   SELECT json_object(
+                       'success', COUNT(CASE WHEN i.status = 'success'
+                            AND r.effect_certainty = 'verified_complete' THEN 1 END),
+                       'partial', COUNT(CASE WHEN i.status = 'partial'
+                            AND r.effect_certainty IN ('verified_complete', 'none')
+                            THEN 1 END),
+                       'failed', COUNT(CASE WHEN i.status = 'failed'
+                            AND r.effect_certainty IN ('verified_complete', 'none')
+                            THEN 1 END),
+                       'uncertain', COUNT(CASE WHEN r.result_id IS NOT NULL AND (
+                            r.effect_certainty NOT IN ('verified_complete', 'none')
+                            OR (i.status = 'success'
+                                AND r.effect_certainty <> 'verified_complete')
+                       ) THEN 1 END),
+                       'missing', COUNT(CASE WHEN r.result_id IS NULL THEN 1 END)
+                   )
+                   FROM task_items i
+                   LEFT JOIN latest r ON r.item_id = i.item_id
+                       AND r.attempt_order = 1 AND r.status = i.status
+                       AND i.stage <> '{TECHNICAL_STOP_STAGE}'
+                   WHERE i.task_id = run.resolved_task_id
+                     AND i.status IN ('success', 'partial', 'failed')
+               ) END AS file_result_counts,
+               CASE WHEN {recovered_success} THEN 1 ELSE 0 END AS recovered_completion
+        FROM ({document}) run
     """
 
 

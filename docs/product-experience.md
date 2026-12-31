@@ -283,9 +283,10 @@ configuration, queue, capacity and permission refusals retain their actual stage
 
 A lost create, edit, copy, removal or Run once reply is checked against the exact original request.
 A matching value or missing row alone does not prove what that request did. Read current Active
-separately and never replay an unknown write. Execution records expand in place and show current
-Task flow and independent file outcomes. They are read-only. Row removal uses exact impact and
-permission evidence before confirmation. See the [Automation guide](configuration.md#automation-engine-settings-native-focused).
+separately and never replay an unknown write. The task list omits latest results. Execution records
+show only the definition and trigger, current Task flow result, actual start and end, and independent
+item counts. Rows do not expand; file and recovery evidence remains in Task Center detail. Row
+removal uses exact impact and permission evidence before confirmation. See the [Automation guide](configuration.md#automation-engine-settings-native-focused).
 The forms and explicit Run once journey are `V2-AUTO-010`, `V2-AUTO-013` and `V2-AUTO-016`;
 runtime settings adoption is `V2-TASK-011`.
 

@@ -640,6 +640,26 @@ class AutomationDisabledScheduleJourneyTests(unittest.TestCase):
         finally:
             value.runtime.stop_worker(worker_id, datetime.now(UTC))
 
+    def test_definition_list_omits_latest_result_and_rejects_retired_order(self) -> None:
+        with self._journey() as value:
+            self.assertTrue(self._scheduler(value).tick(datetime.now(UTC)))
+            queries = []
+            value.runtime._connection.set_trace_callback(queries.append)
+            try:
+                status, page = _request(value.api, OPERATIONS_ROUTE, query="sort=id")
+            finally:
+                value.runtime._connection.set_trace_callback(None)
+            self.assertEqual(200, status, page)
+            self.assertNotIn("latestAdmittedRuns", page)
+            (definition,) = page["items"]
+            self.assertIsNotNone(definition["nextRunAt"])
+            self.assertEqual({"nextRunAt": definition["nextRunAt"]}, definition["occurrenceState"])
+            self.assertNotIn("lastOccurrence", definition)
+            self.assertNotIn("outcomeSummary", definition)
+            self.assertFalse(any("FROM automation_definition_occurrences" in q for q in queries))
+            status, page = _request(value.api, OPERATIONS_ROUTE, query="sort=latest")
+            self.assertEqual(400, status, page)
+
     def test_execution_records_keep_bidirectional_cursors_and_refuse_mismatch(self) -> None:
         with self._journey() as value:
             base = datetime.now(UTC)
@@ -713,7 +733,7 @@ class AutomationDisabledScheduleJourneyTests(unittest.TestCase):
             self.assertEqual(1, len(emitted))
             self.assertEqual(1, len(value.runtime.list_tasks()))
 
-    def test_disable_after_enqueue_stops_the_real_worker_and_the_record_explains_effects(
+    def test_disable_after_enqueue_stops_the_real_worker_and_record_is_failed(
         self,
     ) -> None:
         with self._journey() as value:
@@ -748,13 +768,6 @@ class AutomationDisabledScheduleJourneyTests(unittest.TestCase):
             self.assertEqual(1, records["total"], records)
             record = records["items"][0]
             self.assertEqual("failed", record["recordOutcome"]["status"])
-            self.assertIn("自动化已停用", record["recordOutcome"]["failureReason"])
-            self.assertEqual(
-                "在自动化列表确认计划当前状态；启用后只受理新的执行，这个原任务不会重跑",
-                record["recordOutcome"]["nextStep"],
-            )
-            self.assertIn("没有产生文件效果", record["recordOutcome"]["statement"])
-            self.assertEqual("definition_disabled", record["failureStage"]["category"])
             self.assertEqual(0, record["recordOutcome"]["successItems"])
 
             # Re-enabling admits a fresh occurrence only; the stopped original
@@ -801,14 +814,6 @@ class AutomationDisabledScheduleJourneyTests(unittest.TestCase):
             self.assertEqual(1, records["total"], records)
             record = records["items"][0]
             self.assertEqual("failed", record["recordOutcome"]["status"])
-            self.assertIn("计划停用", record["recordOutcome"]["failureReason"])
-            self.assertEqual(
-                "在自动化列表确认计划当前状态；启用后的下一次定时执行会单独受理，"
-                "这个原任务保留在执行记录中",
-                record["recordOutcome"]["nextStep"],
-            )
-            self.assertIn("没有产生文件效果", record["recordOutcome"]["statement"])
-            self.assertEqual("schedule_disabled", record["failureStage"]["category"])
             self.assertEqual(0, record["recordOutcome"]["successItems"])
 
             # The re-enabled plan admits a fresh occurrence with its own Task;
@@ -821,10 +826,7 @@ class AutomationDisabledScheduleJourneyTests(unittest.TestCase):
                 len(value.runtime.list_automation_definition_occurrences(_DEFINITION["id"])),
             )
 
-            # Disabling the same plan again must not leave the old record
-            # telling the operator to wait for a run the disabled plan will
-            # never admit.  It keeps the original stop reason and effects and
-            # only points at the list for the plan's current state.
+            # Disabling again does not change the original Task or its record.
             self._disable(value)
             self.assertEqual((), self._scheduler(value).tick(now + timedelta(hours=3)))
             status, page = _request(value.api, OPERATIONS_ROUTE)
@@ -837,19 +839,7 @@ class AutomationDisabledScheduleJourneyTests(unittest.TestCase):
             )
             self.assertEqual(200, status, records)
             self.assertEqual(2, records["total"], records)
-            original = next(
-                item
-                for item in records["items"]
-                if item["handoff"]["taskCenter"]["runId"] == queued.task_id
-            )
+            original = next(item for item in records["items"] if item["recordId"] == queued.task_id)
             self.assertEqual("failed", original["recordOutcome"]["status"])
-            self.assertEqual(
-                "在自动化列表确认计划当前状态；启用后的下一次定时执行会单独受理，"
-                "这个原任务保留在执行记录中",
-                original["recordOutcome"]["nextStep"],
-            )
-            self.assertEqual(
-                "本次因自动化已停用，在开始处理文件前停止；没有产生文件效果。",
-                original["recordOutcome"]["statement"],
-            )
+            self.assertIn("schedule_disabled", value.runtime.get_task(queued.task_id).error)
             self.assertEqual(0, original["recordOutcome"]["successItems"])

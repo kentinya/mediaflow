@@ -696,36 +696,20 @@ test("disabling a plan stops new and queued work with a readable reason", async 
   expect(workedBody.ran, JSON.stringify(workedBody)).toBe(true);
   expect(workedBody.taskStatus).toBe("failed");
 
-  // The execution record shows the reason, the real effect and the next action.
   await connectOn(page, "/operations/automation?tab=records");
   const region = page.getByRole("region", {
     name: "自动化执行记录",
     exact: true,
   });
-  const recordRow = region
-    .getByRole("row")
-    .filter({ has: page.getByRole("button", { name, exact: true }) });
-  const detailToggle = recordRow.getByRole("button", {
-    name,
-    exact: true,
-  });
-  const detailId = await detailToggle.getAttribute("aria-controls");
-  await detailToggle.click();
-  const detail = page.locator(`[id="${detailId}"]`);
+  const recordRow = region.locator(
+    `[data-automation-record-row="${workedBody.taskId}"]`,
+  );
+  await expect(recordRow.getByText(name, { exact: true })).toBeVisible();
+  await expect(recordRow.getByText("失败", { exact: true })).toBeVisible();
+  await expect(recordRow.getByRole("cell").last()).toHaveText("0/0");
   await expect(
-    detail.getByText("本次运行对应的自动化已停用", { exact: true }),
-  ).toBeVisible();
-  await expect(
-    detail.getByText(
-      "本次因自动化已停用，在开始处理文件前停止；没有产生文件效果。",
-      { exact: true },
-    ),
-  ).toBeVisible();
-  await expect(
-    detail.getByText(
-      /在自动化列表确认计划当前状态；启用后只受理新的执行，这个原任务不会重跑/,
-    ),
-  ).toBeVisible();
+    recordRow.getByRole("button", { includeHidden: true }),
+  ).toHaveCount(0);
 
   // Re-enabling admits a new occurrence only; the stopped original Task stays
   // failed and its record remains readable.
@@ -741,18 +725,7 @@ test("disabling a plan stops new and queued work with a readable reason", async 
   expect(thirdBody.emitted).toContain(DEFINITION_ID);
   expect(thirdBody.occurrenceTotal).toBe(2);
   await connectOn(page, "/operations/automation?tab=records");
-  await expect(
-    page
-      .getByRole("region", { name: "自动化执行记录", exact: true })
-      .getByRole("row")
-      .filter({
-        has: page.getByRole("button", {
-          name,
-          exact: true,
-        }),
-      })
-      .getByRole("cell", { name: "失败", exact: true }),
-  ).toBeVisible();
+  await expect(recordRow.getByText("失败", { exact: true })).toBeVisible();
 });
 
 test("re-enabling before the queued worker keeps the stop reason on the original task", async ({
@@ -806,8 +779,7 @@ test("re-enabling before the queued worker keeps the stop reason on the original
   const originalTaskId = workedBody.taskId;
   if (!originalTaskId) throw new Error("stopped Task has no durable identity");
 
-  // The real records read proves the confirmed published-disable reason, the
-  // zero file effect and the next scheduled run direction.
+  // The stopped Task has a compact failed record with no successful files.
   await connectOn(page, "/operations/automation?tab=records");
   const recordsResponse = await page.request.get(
     `/api/operations/automation/records?definition=${encodeURIComponent(DEFINITION_ID)}`,
@@ -816,65 +788,27 @@ test("re-enabling before the queued worker keeps the stop reason on the original
   const records = (await recordsResponse.json()) as {
     total: number;
     items: Array<{
-      handoff?: {
-        taskCenter?: { runId?: string | null } | null;
-      } | null;
-      result?: { status?: string; successItems?: number } | null;
-      recordOutcome?: {
-        failureReason?: string | null;
-        nextStep?: string | null;
-        statement?: string | null;
-      } | null;
-      failureStage?: { category?: string | null } | null;
+      recordId: string;
+      recordOutcome: { status: string; successItems: number };
     }>;
   };
   expect(records.total).toBe(1);
-  const originalRecord = records.items.find(
-    (item) => item.handoff?.taskCenter?.runId === originalTaskId,
-  );
-  expect(originalRecord?.result?.status).toBe("failed");
-  expect(originalRecord?.result?.successItems).toBe(0);
-  expect(originalRecord?.failureStage?.category).toBe("schedule_disabled");
-  expect(originalRecord?.recordOutcome?.failureReason).toBe(
-    "本次运行因计划停用而停止",
-  );
-  expect(originalRecord?.recordOutcome?.nextStep).toBe(
-    "在自动化列表确认计划当前状态；启用后的下一次定时执行会单独受理，这个原任务保留在执行记录中",
-  );
-  expect(originalRecord?.recordOutcome?.statement).toBe(
-    "本次因自动化已停用，在开始处理文件前停止；没有产生文件效果。",
-  );
-
-  // The execution detail renders that same reason and next action.
+  expect(records.items[0]).toMatchObject({
+    recordId: originalTaskId,
+    recordOutcome: { status: "failed", successItems: 0 },
+  });
   const region = page.getByRole("region", {
     name: "自动化执行记录",
     exact: true,
   });
-  const recordRow = region
-    .getByRole("row")
-    .filter({ has: page.getByRole("button", { name, exact: true }) });
-  const detailToggle = recordRow.getByRole("button", {
-    name,
-    exact: true,
-  });
-  const detailId = await detailToggle.getAttribute("aria-controls");
-  await detailToggle.click();
-  const detail = page.locator(`[id="${detailId}"]`);
+  const recordRow = region.locator(
+    `[data-automation-record-row="${originalTaskId}"]`,
+  );
+  await expect(recordRow.getByText(name, { exact: true })).toBeVisible();
+  await expect(recordRow.getByText("失败", { exact: true })).toBeVisible();
   await expect(
-    detail.getByText("本次运行因计划停用而停止", { exact: true }),
-  ).toBeVisible();
-  await expect(
-    detail.getByText(
-      "本次因自动化已停用，在开始处理文件前停止；没有产生文件效果。",
-      { exact: true },
-    ),
-  ).toBeVisible();
-  await expect(
-    detail.getByText(
-      "在自动化列表确认计划当前状态；启用后的下一次定时执行会单独受理，这个原任务保留在执行记录中",
-      { exact: true },
-    ),
-  ).toBeVisible();
+    recordRow.getByRole("button", { includeHidden: true }),
+  ).toHaveCount(0);
 
   // The next Scheduler tick admits a fresh occurrence with its own Task. The
   // stopped original keeps its failed record and is never replayed.
@@ -892,34 +826,16 @@ test("re-enabling before the queued worker keeps the stop reason on the original
     `/api/operations/automation/records?definition=${encodeURIComponent(DEFINITION_ID)}`,
   );
   expect(afterTickResponse.ok()).toBe(true);
-  const afterTick = (await afterTickResponse.json()) as {
-    total: number;
-    items: Array<{
-      handoff?: {
-        taskCenter?: { runId?: string | null } | null;
-      } | null;
-      recordOutcome?: { status?: string } | null;
-    }>;
-  };
+  const afterTick = (await afterTickResponse.json()) as typeof records;
   expect(afterTick.total).toBe(2);
-  const taskIds = afterTick.items.map(
-    (item) => item.handoff?.taskCenter?.runId ?? null,
-  );
-  expect(taskIds).toContain(originalTaskId);
-  const freshIds = taskIds.filter(
-    (taskId) => taskId !== null && taskId !== originalTaskId,
-  );
-  expect(freshIds).toHaveLength(1);
   expect(
-    afterTick.items.find(
-      (item) => item.handoff?.taskCenter?.runId === originalTaskId,
-    )?.recordOutcome?.status,
-  ).toBe("failed");
+    afterTick.items.filter((item) => item.recordId !== originalTaskId),
+  ).toHaveLength(1);
+  expect(
+    afterTick.items.find((item) => item.recordId === originalTaskId),
+  ).toEqual(records.items[0]);
 
-  // The operator disables the same plan again from its list row. The old
-  // execution detail must no longer tell them to wait for a run this disabled
-  // plan will not admit: it keeps the original stop reason and effects and
-  // points at the list for the plan's current state.
+  // Disabling again cannot rewrite the original stopped Task or admit a new one.
   await connectOn(page, "/operations/automation");
   const planRow = page
     .getByRole("row")
@@ -952,41 +868,13 @@ test("re-enabling before the queued worker keeps the stop reason on the original
     name: "自动化执行记录",
     exact: true,
   });
-  const failedRecordRow = recordsRegion
-    .getByRole("row")
-    .filter({
-      has: page.getByRole("button", {
-        name,
-        exact: true,
-      }),
-    })
-    .filter({ has: page.getByRole("cell", { name: "失败", exact: true }) });
-  await expect(failedRecordRow).toHaveCount(1);
-  const oldDetailToggle = failedRecordRow.getByRole("button", {
-    name,
-    exact: true,
-  });
-  const oldDetailId = await oldDetailToggle.getAttribute("aria-controls");
-  await oldDetailToggle.click();
-  const oldDetail = page.locator(`[id="${oldDetailId}"]`);
+  const failedRecordRow = recordsRegion.locator(
+    `[data-automation-record-row="${originalTaskId}"]`,
+  );
+  await expect(failedRecordRow.getByText(name, { exact: true })).toBeVisible();
   await expect(
-    oldDetail.getByText("本次运行因计划停用而停止", { exact: true }),
+    failedRecordRow.getByText("失败", { exact: true }),
   ).toBeVisible();
-  await expect(
-    oldDetail.getByText(
-      "本次因自动化已停用，在开始处理文件前停止；没有产生文件效果。",
-      { exact: true },
-    ),
-  ).toBeVisible();
-  await expect(
-    oldDetail.getByText(
-      "在自动化列表确认计划当前状态；启用后的下一次定时执行会单独受理，这个原任务保留在执行记录中",
-      { exact: true },
-    ),
-  ).toBeVisible();
-  await expect(
-    oldDetail.getByText("计划已重新启用", { exact: false }),
-  ).toHaveCount(0);
 });
 
 test("[PATCH-20261215-1] retained occurrence history stays readable after removal", async ({

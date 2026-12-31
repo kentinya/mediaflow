@@ -27,8 +27,8 @@ import {
  *
  * Proven journey: the operator lands on `自动化`, reads the backend metrics
  * and switches to the read-only `执行记录` tab. The list appends admitted
- * runs without filters and shows concise Chinese result/reason/next steps
- * without execution or recovery controls.
+ * runs without filters and shows the definition, outcome, times and item counts
+ * without expandable details or recovery controls.
  *
  * No production media, credential, external Storage or Provider is involved;
  * the token is a throwaway harness value.
@@ -200,7 +200,9 @@ test("[PATCH-20261215-1] the inventory ignores retired Web filters and reads rea
   // conflate two different definitions.
   const ownRow = page.getByRole("row").filter({ hasText: "Nightly workspace" });
   await expect(ownRow.getByText(/每隔 3600 秒/)).toBeVisible();
-  await expect(ownRow.getByText("尚无执行")).toBeVisible();
+  await expect(
+    page.getByRole("columnheader", { name: "最近结果" }),
+  ).toHaveCount(0);
   // A freshly published definition starts disabled: the truthful state badge
   // and the enabled count reflect that (never a green switch alone).
   await expect(
@@ -310,11 +312,6 @@ test("the records tab reports this execution only, without recovery details", as
   const ownRow = ownRegion
     .getByRole("row")
     .filter({ hasText: /Records workspace|harness-workspace-definition/ });
-  const detailToggle = ownRow.getByRole("button", {
-    name: "Records workspace",
-    exact: true,
-  });
-  await expect(detailToggle).toHaveAttribute("aria-expanded", "false");
   await expect(ownRegion.getByRole("columnheader")).toHaveText([
     "定义",
     "结果",
@@ -322,31 +319,22 @@ test("the records tab reports this execution only, without recovery details", as
     "结束（本地时间）",
     "条目",
   ]);
-  const detailId = await detailToggle.getAttribute("aria-controls");
-  await detailToggle.press("Enter");
-  await expect(detailToggle).toHaveAttribute("aria-expanded", "true");
-  const ownDetails = page.locator(`[id="${detailId}"]`);
-  await expect(ownDetails.getByText("本次正在等待执行")).toBeVisible();
-  await expect(ownDetails.getByRole("heading")).toHaveCount(2);
+  await expect(ownRow.getByRole("cell").nth(1)).toHaveText("等待中");
+  await expect(ownRow.getByRole("cell").nth(2)).toHaveText("—");
+  await expect(ownRow.getByRole("cell").nth(3)).toHaveText("—");
+  await ownRow.getByRole("cell").nth(1).click();
   await expect(
-    ownDetails.getByText(/后续处理|移交|恢复|reconcile/),
+    ownRegion.getByRole("button", { includeHidden: true }),
   ).toHaveCount(0);
   await expect(
-    ownRegion.getByRole("button", { name: "打开任务中心运行" }),
+    ownRegion.getByRole("link", { includeHidden: true }),
   ).toHaveCount(0);
-
-  // Keyboard and a non-button cell control the same inline detail.
-  await detailToggle.press("Space");
-  await expect(detailToggle).toHaveAttribute("aria-expanded", "false");
-  await expect(ownDetails).toBeHidden();
-  const resultCell = ownRow.getByRole("cell").nth(1);
-  await resultCell.click();
-  await expect(ownDetails.getByText("本次正在等待执行")).toBeVisible();
-  await resultCell.click();
-  await expect(ownDetails).toBeHidden();
+  await expect(
+    ownRegion.getByText(/失败原因|下一步|执行结果和时间/),
+  ).toHaveCount(0);
 });
 
-test("[Task66.1] a failed records reread keeps the same expanded record and entry", async ({
+test("[Task66.1] a failed records reread keeps the same record and recovers focus", async ({
   page,
 }) => {
   const firstId = await publishDefinition(page, {
@@ -374,21 +362,13 @@ test("[Task66.1] a failed records reread keeps the same expanded record and entr
     exact: true,
   });
   const ownRows = region
-    .locator("tbody tr.mf-automation-record-row")
+    .locator("tbody tr[data-automation-record-row]")
     .filter({ hasText: /Records reread/ });
   await expect(ownRows).toHaveCount(2);
-  // Expand a non-first row with the keyboard: that exact record must survive
-  // the tab switch, the failed reread and the retry.
-  const expandedRow = ownRows.nth(1);
-  const recordId = await expandedRow.getAttribute("data-automation-record-row");
+  const recordId = await ownRows
+    .nth(1)
+    .getAttribute("data-automation-record-row");
   expect(recordId).toBeTruthy();
-  const toggle = expandedRow.getByRole("button").first();
-  await toggle.focus();
-  await toggle.press("Enter");
-  await expect(toggle).toHaveAttribute("aria-expanded", "true");
-  const detailId = await toggle.getAttribute("aria-controls");
-  const detail = region.locator(`[id="${detailId}"]`);
-  await expect(detail).toBeVisible();
 
   // Let the same-condition records read become stale, then return to the tab
   // with exactly one failing background GET.
@@ -418,11 +398,6 @@ test("[Task66.1] a failed records reread keeps the same expanded record and entr
       `tbody tr[data-automation-record-row="${recordId}"]`,
     );
     await expect(sameRow).toBeVisible();
-    const sameToggle = sameRow.getByRole("button").first();
-    await expect(sameToggle).toHaveAttribute("aria-expanded", "true");
-    const sameDetailId = await sameToggle.getAttribute("aria-controls");
-    await expect(region.locator(`[id="${sameDetailId}"]`)).toBeVisible();
-
     const retry = page.getByRole("button", {
       name: "重新读取执行记录",
     });
@@ -430,11 +405,7 @@ test("[Task66.1] a failed records reread keeps the same expanded record and entr
     await page.keyboard.press("Enter");
     await expect(page.getByText("执行记录读回待核对")).toHaveCount(0);
     await expect(sameRow).toBeVisible();
-    await expect(sameRow.getByRole("button").first()).toHaveAttribute(
-      "aria-expanded",
-      "true",
-    );
-    await expect(sameRow.getByRole("button").first()).toBeFocused();
+    await expect(region).toBeFocused();
   } finally {
     await page.unroute(recordsPath);
   }
@@ -519,7 +490,7 @@ test("[PATCH-20261215-1] the records page ignores old filter parameters without 
     name: "自动化执行记录",
     exact: true,
   });
-  const rows = region.locator(".mf-automation-record-row");
+  const rows = region.locator("[data-automation-record-row]");
   await expect(rows).toHaveCount(20);
   await expect(
     region.getByRole("cell", { name: "已取消", exact: true }).first(),
@@ -556,7 +527,7 @@ test("[PATCH-20261215-1] the records page ignores old filter parameters without 
   await expect(rows).toHaveCount(20);
 });
 
-test("[PATCH-20261215-1] execution records scroll through three real batches and keep expanded rows on desktop and narrow", async ({
+test("[PATCH-20261215-1] execution records scroll through three real batches on desktop and narrow", async ({
   page,
 }) => {
   await publishDefinition(page, {
@@ -586,7 +557,7 @@ test("[PATCH-20261215-1] execution records scroll through three real batches and
       exact: true,
     });
     await expect(region).toBeVisible();
-    const rows = region.locator("tbody tr.mf-automation-record-row");
+    const rows = region.locator("tbody tr[data-automation-record-row]");
     await expect(rows).toHaveCount(20);
     await expect(region.getByText(/共 \d+ 条执行记录/)).toHaveCount(0);
     await expect(
@@ -594,12 +565,9 @@ test("[PATCH-20261215-1] execution records scroll through three real batches and
     ).toHaveCount(0);
     await expect(region.getByText(/还有更多，请翻页/)).toHaveCount(0);
 
-    const firstToggle = rows.first().getByRole("button");
-    await firstToggle.click();
-    await expect(firstToggle).toHaveAttribute("aria-expanded", "true");
-    const detailId = await firstToggle.getAttribute("aria-controls");
-    const detail = region.locator(`[id="${detailId}"]`);
-    await expect(detail).toBeVisible();
+    await expect(rows.getByRole("button", { includeHidden: true })).toHaveCount(
+      0,
+    );
     const readIds = () =>
       rows.evaluateAll((items) =>
         items.map(
@@ -615,8 +583,6 @@ test("[PATCH-20261215-1] execution records scroll through three real batches and
       .scrollIntoViewIfNeeded();
     await expect(rows).toHaveCount(40);
     expect((await readIds()).slice(0, 20)).toEqual(firstBatchIds);
-    await expect(firstToggle).toHaveAttribute("aria-expanded", "true");
-    await expect(detail).toBeVisible();
 
     let loaded = await rows.count();
     for (let step = 0; step < 8 && loaded < expectedTotal; step += 1) {
@@ -625,15 +591,11 @@ test("[PATCH-20261215-1] execution records scroll through three real batches and
       await sentinel.scrollIntoViewIfNeeded();
       await expect.poll(() => rows.count()).toBeGreaterThan(loaded);
       loaded = await rows.count();
-      await expect(firstToggle).toHaveAttribute("aria-expanded", "true");
-      await expect(detail).toBeVisible();
     }
     await expect(rows).toHaveCount(expectedTotal);
     const allIds = await readIds();
     expect(new Set(allIds).size).toBe(allIds.length);
     expect(allIds.slice(0, 20)).toEqual(firstBatchIds);
-    await expect(firstToggle).toHaveAttribute("aria-expanded", "true");
-    await expect(detail).toBeVisible();
     await expect(region.locator(".mf-automation-load-sentinel")).toHaveCount(0);
     const countBeforeIdle = api.filter(
       (call) => call.path === "/api/operations/automation/records",
@@ -678,45 +640,22 @@ test("a technical record preserves original results without a generic retry entr
   expect(executionBody.taskId).toBeTruthy();
   expect(executionBody.failedItemId).toBeTruthy();
 
-  // Every checkpoint of this journey reads the *same* original population
-  // through the real records read. The numeric total must never change and the
-  // handling state must progress truthfully: analysis and plan preparation are
-  // not resolution, and the follow-up execution is not a second original run.
+  // Verify that reading Task evidence leaves the original record unchanged.
   const evidence = async () => {
     const response = await page.request.get(
       `/__harness__/automation-record-evidence?definitionId=${DEFINITION_ID}&runId=${executionBody.taskId}`,
     );
     return (await response.json()) as {
-      readonly available: boolean;
       readonly total: number;
       readonly population: readonly string[];
       readonly record: {
         readonly status: string;
-        readonly organized: boolean;
         readonly successItems: number;
-        readonly reachedItemBound: boolean;
-      } | null;
-      readonly handling?: {
-        readonly state: string;
-        readonly affectedItems: number;
-        readonly resolvedItems: number;
-        readonly unresolvedItems: number;
-      } | null;
-      readonly failureEvidence?: {
-        readonly failedItems: number;
-        readonly effects: {
-          readonly none: number;
-          readonly known: number;
-          readonly uncertain: number;
-          readonly partial: number;
-        };
       } | null;
     };
   };
 
-  // Read Automation *before* the recovery: the original mixed result is
-  // published as a historical fact with its failure stage and its handling
-  // state, and no local recovery control is offered.
+  // The compact record reports completed flow and independent successful files.
   await connectOn(page, "/operations/automation");
   await page.getByRole("button", { name: "执行记录" }).click();
   const region = page.getByRole("region", {
@@ -726,49 +665,18 @@ test("a technical record preserves original results without a generic retry entr
   await expect(region).toBeVisible();
   await expect(region.getByText(/共 \d+ 条执行记录/)).toHaveCount(0);
   const initial = await evidence();
-  expect(initial.available, JSON.stringify(initial)).toBe(true);
-  // The baseline is this spec's own filtered population: the shared harness
-  // carries other journeys' admitted runs, so the invariant proven below is
-  // that *this* population never grows during recovery, not a fixed number.
   expect(initial.total).toBeGreaterThan(0);
-  expect(initial.population).toContain(discoveryId);
+  expect(initial.population).toContain(executionBody.taskId);
   expect(initial.record?.status).toBe("completed");
   expect(initial.record?.successItems).toBe(1);
-  // The single original zero-effect failure keeps its own known effect and is
-  // explicitly not yet handled.
-  expect(initial.failureEvidence?.effects.none).toBe(1);
-  expect(initial.failureEvidence?.effects.partial).toBe(0);
-  expect(initial.failureEvidence?.effects.uncertain).toBe(0);
-  expect(initial.handling?.affectedItems).toBe(1);
-  expect(initial.handling?.resolvedItems).toBe(0);
-  // The row tells the operator *why* it failed, with the concrete bounded
-  // reason and the known per-item effects, and offers no local command.
   const ownRow = region
     .getByRole("row")
     .filter({ hasText: "Handled records workspace" });
-  const detailToggle = ownRow.getByRole("button", {
-    name: "Handled records workspace",
-    exact: true,
-  });
-  await detailToggle.click();
-  await expect(detailToggle).toHaveAttribute("aria-expanded", "true");
-  const detailId = await detailToggle.getAttribute("aria-controls");
-  const ownDetails = page.locator(`[id="${detailId}"]`);
-  // Slice 48 RO-4: the record badge reads the flow status — "已完成" — while
-  // the statement and its reminder carry the independent file facts.
   await expect(ownRow.getByText("已完成", { exact: true })).toBeVisible();
-  await expect(
-    ownDetails.getByText(/本次已结束。成功 1；失败 1。/),
-  ).toBeVisible();
-  await expect(
-    ownDetails.getByText(/有 1 个文件未整理成功，具体原因在该任务的文件详情中/),
-  ).toBeVisible();
-  await expect(
-    ownDetails.getByText(/后续处理|恢复|Storage failure|阶段：/),
-  ).toHaveCount(0);
-  await expect(
-    region.getByRole("button", { name: /重新分析|暂停|继续|取消|运行一次/ }),
-  ).toHaveCount(0);
+  await expect(ownRow.getByRole("cell").last()).toHaveText("1/2");
+  await expect(ownRow.getByRole("button", { includeHidden: true })).toHaveCount(
+    0,
+  );
 
   // Slice46 technical failures have no generic Web retry entry. Preserve
   // actual effects/history, and prove that reads cannot replay a sibling.
@@ -836,47 +744,20 @@ test("two technical failures retain independent evidence without false resolutio
       `/__harness__/automation-record-evidence?definitionId=${DEFINITION_ID}&runId=${taskId}`,
     );
     return (await response.json()) as {
-      readonly available: boolean;
       readonly total: number;
       readonly population: readonly string[];
       readonly record: {
         readonly status: string;
         readonly successItems: number;
       } | null;
-      readonly handling?: {
-        readonly state: string;
-        readonly affectedItems: number;
-        readonly resolvedItems: number;
-        readonly unresolvedItems: number;
-      } | null;
-      readonly failureEvidence?: {
-        readonly failedItems: number;
-        readonly partialItems: number;
-        readonly effects: {
-          readonly none: number;
-          readonly known: number;
-          readonly uncertain: number;
-          readonly partial: number;
-        };
-      } | null;
     };
   };
 
-  // Checkpoint A — both original failures are durable, each with its own
-  // known zero effect (never a fabricated partial/unknown classification).
   const initial = await evidence();
-  expect(initial.available, JSON.stringify(initial)).toBe(true);
   expect(initial.total).toBeGreaterThan(0);
   expect(initial.record?.status).toBe("completed");
   expect(initial.record?.successItems).toBe(1);
-  expect(initial.failureEvidence?.failedItems).toBe(2);
-  expect(initial.failureEvidence?.effects.none).toBe(2);
-  expect(initial.failureEvidence?.effects.partial).toBe(0);
-  expect(initial.failureEvidence?.effects.uncertain).toBe(0);
-  expect(initial.handling?.affectedItems).toBe(2);
-  expect(initial.handling?.resolvedItems).toBe(0);
 
-  // The records row publishes both original reasons and no completion claim.
   await connectOn(page, "/operations/automation");
   const recordReads = recordApiCalls(page);
   await page.getByRole("button", { name: "执行记录" }).click();
@@ -888,42 +769,17 @@ test("two technical failures retain independent evidence without false resolutio
   const ownRow = region
     .getByRole("row")
     .filter({ hasText: "Subset records workspace" });
-  const detailToggle = ownRow.getByRole("button", {
-    name: "Subset records workspace",
-    exact: true,
-  });
-  await detailToggle.click();
-  await expect(detailToggle).toHaveAttribute("aria-expanded", "true");
-  const detailId = await detailToggle.getAttribute("aria-controls");
-  const ownDetails = page.locator(`[id="${detailId}"]`);
-  // Slice 48 RO-4: the record badge reads the flow status — "已完成" — and
-  // the statement carries the independent file facts.
   await expect(ownRow.getByText("已完成", { exact: true })).toBeVisible();
-  await expect(
-    ownDetails.getByText(/本次已结束。成功 1；失败 2。/),
-  ).toBeVisible();
-  await expect(
-    ownDetails.getByText(/有 2 个文件未整理成功，具体原因在该任务的文件详情中/),
-  ).toBeVisible();
-  // Slice 48 RO-4: the retired failed-record 失败原因 section is gone;
-  // the detail keeps the result/window and next-step headings.
-  await expect(ownDetails.getByRole("heading")).toHaveCount(2);
-  await expect(
-    ownDetails.getByText(/后续处理|恢复|Storage failure|阶段：/),
-  ).toHaveCount(0);
+  await expect(ownRow.getByRole("cell").last()).toHaveText("1/3");
+  await expect(ownRow.getByRole("button", { includeHidden: true })).toHaveCount(
+    0,
+  );
 
   for (const width of [1536, 390]) {
     await page.setViewportSize({ width, height: width === 1536 ? 1024 : 844 });
-    const reminder = ownDetails.getByText(
-      /有 2 个文件未整理成功，具体原因在该任务的文件详情中/,
-    );
-    await reminder.scrollIntoViewIfNeeded();
-    await expect(reminder).toBeInViewport();
-    const nextStep = ownDetails.getByText(
-      "本次无需修复；文件结果不代表来源文件已全部处理",
-    );
-    await nextStep.scrollIntoViewIfNeeded();
-    await expect(nextStep).toBeInViewport();
+    const count = ownRow.getByRole("cell").last();
+    await count.scrollIntoViewIfNeeded();
+    await expect(count).toBeInViewport();
     expect(
       await page.evaluate(
         () => document.documentElement.scrollWidth <= window.innerWidth + 1,
@@ -953,6 +809,18 @@ test("two technical failures retain independent evidence without false resolutio
     }),
   ).toHaveCount(0);
   expect(await evidence()).toEqual(initial);
+  const persisted = await (
+    await page.request.get(`/__harness__/task-result-state?taskId=${taskId}`)
+  ).json();
+  const failures = persisted.results.filter((result: { itemId: string }) =>
+    failedItemIds.includes(result.itemId),
+  );
+  expect(failures).toHaveLength(2);
+  expect(
+    failures.map(
+      (result: { effectCertainty: string }) => result.effectCertainty,
+    ),
+  ).toEqual(["none", "none"]);
   for (const itemId of failedItemIds) {
     const state = await (
       await page.request.get(
@@ -964,7 +832,7 @@ test("two technical failures retain independent evidence without false resolutio
   }
 });
 
-test("the id-ordered task list retains real latest results", async ({
+test("the id-ordered task list has no latest-result column", async ({
   page,
 }) => {
   const api = recordApiCalls(page);
@@ -1008,13 +876,9 @@ test("the id-ordered task list retains real latest results", async ({
   await connectOn(page, "/operations/automation?sort=latest");
   await expect(page.getByText("a-review-manual")).toBeVisible();
   await expect(page.getByText("z-review-never")).toBeVisible();
-  // The manual definition publishes its real admitted result.
-  const manualRow = page
-    .getByRole("row")
-    .filter({ hasText: "a-review-manual" });
-  await expect(manualRow.getByText(/手动运行一次/)).toBeVisible();
-  const neverRow = page.getByRole("row").filter({ hasText: "z-review-never" });
-  await expect(neverRow.getByText("尚无执行")).toBeVisible();
+  await expect(
+    page.getByRole("columnheader", { name: "最近结果" }),
+  ).toHaveCount(0);
 
   // Rows follow the exact generated ID order even when it differs from
   // publication order; every list read asks for that server ordering.
@@ -1042,48 +906,6 @@ test("the id-ordered task list retains real latest results", async ({
     expect(params.get("sort")).toBe("id");
     expect(params.get("limit")).toBe("20");
   }
-  await expect(
-    page
-      .getByRole("row")
-      .filter({ hasText: "z-review-never" })
-      .getByText("尚无执行"),
-  ).toBeVisible();
-  // The manual row still reports the real admitted result.
-  await expect(
-    page
-      .getByRole("row")
-      .filter({ hasText: "a-review-manual" })
-      .getByText(/手动运行一次/),
-  ).toBeVisible();
-});
-
-test("a healthy empty history reads as no execution, not unavailable", async ({
-  page,
-}) => {
-  // A definition identity with no admission of its own: earlier journeys in
-  // this file execute other definition IDs, and admitted history belongs to
-  // the definition that produced it.
-  await publishDefinition(page, {
-    sourceScope: "电影",
-    name: "Never-run workspace",
-  });
-  // The reset above removed every other definition and this one has been
-  // published but never executed: the durable admitted-run read succeeds and
-  // is simply empty. That is a legitimate "no execution yet" state, never an
-  // unreadable history and never a fabricated run.
-  await connectOn(page, "/operations/automation");
-  await expect(page.getByText("Never-run workspace")).toBeVisible();
-  const ownRow = page
-    .getByRole("row")
-    .filter({ hasText: "Never-run workspace" });
-  await expect(ownRow.getByText("尚无执行")).toBeVisible();
-  await expect(ownRow.getByText("最近结果不可用")).toHaveCount(0);
-  // The four cards stay available: an empty history is a real zero population,
-  // not an unavailable read.
-  await expect(
-    page.getByRole("region", { name: "自动化统计" }).getByText(/已启用 \d+/),
-  ).toBeVisible();
-  await expect(page.getByText(/指标暂不可用/)).toHaveCount(0);
 });
 
 test("the success-rate card uses the completed-plus-failed Task-flow denominator", async ({
@@ -1345,7 +1167,6 @@ test("[PATCH-20261215-1] 自动化任务列表失败重试保留操作员最后�
           next_cursor: next,
           previous_cursor:
             start > 0 ? `cursor-${Math.max(0, start - 20)}` : null,
-          latestAdmittedRuns: {},
         }),
       });
     },
@@ -1743,7 +1564,6 @@ test("[PATCH-20261215-1] 自动化任务列表恢复定位保留滚动（桌面�
           next_cursor: next,
           previous_cursor:
             start > 0 ? `cursor-${Math.max(0, start - 20)}` : null,
-          latestAdmittedRuns: {},
         }),
       });
       resolved += 1;

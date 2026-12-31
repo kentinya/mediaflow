@@ -562,7 +562,7 @@ class TaskCenterViewTests(_TaskCenterTestCase):
             admitted = []
 
             def admit_after_page_read(statement: str) -> None:
-                if not admitted and statement.startswith("SELECT COUNT(*) AS total FROM ("):
+                if not admitted and statement.startswith("SELECT derived_status, COUNT(*)"):
                     admitted.append(
                         coordinator.create(
                             "organize", execute_authorized=True, scope_path="Movies/second"
@@ -1272,7 +1272,7 @@ class TaskCenterPopulationTests(_TaskCenterTestCase):
         missing_task = self._task("manual_organize", scope="Movies/AllMissing")
         for value in (task, missing_task):
             self.repository.update_task(
-                replace(value, status=PersistentTaskStatus.FAILED, completed_at=NOW)
+                replace(value, status=PersistentTaskStatus.FAILED, created_at=NOW, completed_at=NOW)
             )
 
         def source(owner, name, status):
@@ -1280,7 +1280,7 @@ class TaskCenterPopulationTests(_TaskCenterTestCase):
             self.repository.upsert_item(replace(item, status=status, stage=status.value))
             return item
 
-        def result(item, status, certainty, attempt=0):
+        def result(item, status, certainty, attempt=0, *, created_at=None):
             self.repository.append_result(
                 PersistentResultRecord(
                     result_id=f"{item.item_id}-{attempt}",
@@ -1299,7 +1299,7 @@ class TaskCenterPopulationTests(_TaskCenterTestCase):
                     organize_policy_id=None,
                     operation="MOVE",
                     status=status,
-                    created_at=NOW + timedelta(seconds=attempt),
+                    created_at=created_at or NOW + timedelta(seconds=attempt),
                     effect_certainty=certainty,
                 )
             )
@@ -1308,8 +1308,10 @@ class TaskCenterPopulationTests(_TaskCenterTestCase):
         result(source(task, "partial", TaskItemStatus.PARTIAL), "PARTIAL", "verified_complete")
         result(source(task, "refused", TaskItemStatus.FAILED), "failed", "none")
         uncertain = source(task, "uncertain", TaskItemStatus.SUCCESS)
+        # Identical timestamps: the larger ID wins, even when the other
+        # attempt was verified and inserted later.
+        result(uncertain, "SUCCESS", "attempted_unverified", attempt=1, created_at=NOW)
         result(uncertain, "SUCCESS", "verified_complete")
-        result(uncertain, "SUCCESS", "attempted_unverified", attempt=1)
         result(source(task, "uncertain-partial", TaskItemStatus.PARTIAL), "PARTIAL", "unknown")
         result(
             source(task, "uncertain-failed", TaskItemStatus.FAILED),
@@ -1325,6 +1327,15 @@ class TaskCenterPopulationTests(_TaskCenterTestCase):
 
         first = self._page("view=ended&limit=1")
         second = self._page(f"view=ended&limit=1&cursor={first['next_cursor']}")
+        previous = self._page(f"view=ended&limit=1&cursor={second['previous_cursor']}")
+        self.assertEqual(first["items"], previous["items"])
+        self.assertEqual(2, first["total"])
+        self.assertEqual(first["total"], second["total"])
+        self.assertEqual(first["summary"], second["summary"])
+        self.assertEqual(
+            sorted((task.task_id, missing_task.task_id), reverse=True),
+            [row["task_id"] for row in first["items"] + second["items"]],
+        )
         rows = {row["task_id"]: row for row in first["items"] + second["items"]}
         for task_id, expected in (
             (task.task_id, {"success": 1, "partial": 1, "failed": 1, "uncertain": 3, "missing": 2}),

@@ -12,6 +12,11 @@ from mediaflow.infrastructure.sqlite_applicability import (
 )
 from mediaflow.infrastructure.sqlite_initialization import execute_script
 
+_TASK_RESULTS_LATEST_ITEM_INDEX = """
+    CREATE INDEX IF NOT EXISTS task_results_latest_item
+    ON task_results(task_id, item_id, created_at DESC, result_id DESC)
+"""
+
 # Manual intent, Preview, exact execution, and Automation Task Definition
 # Preview tables are additive migrations on the runtime schema.  The table
 # creation below is idempotent and upgrades older runtime databases without
@@ -978,6 +983,7 @@ def _initialize_new_runtime(connection: sqlite3.Connection, markers: DatabaseMar
     connection.execute(_TASK_SCHEDULING_ADMISSION_INDEX)
     connection.execute(_TASK_SCHEDULING_CAPACITY_INDEX)
     connection.execute(_TASK_INITIAL_EXECUTIONS_CREATE)
+    connection.execute(_TASK_RESULTS_LATEST_ITEM_INDEX)
     execute_script(connection, _ACCOUNT_TABLES_CREATE)
     connection.execute(
         "INSERT OR IGNORE INTO schema_version VALUES (?, ?)",
@@ -994,6 +1000,7 @@ def _initialize_existing_runtime(connection: sqlite3.Connection) -> None:
     """
 
     _assert_current_runtime_structure(connection)
+    connection.execute(_TASK_RESULTS_LATEST_ITEM_INDEX)
     _migrate_manual_recovery_preparation_legacy_columns(connection)
     execute_script(connection, _ACCOUNT_TABLES_CREATE)
     _migrate_account_session_modes(connection)

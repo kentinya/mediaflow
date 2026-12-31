@@ -7,12 +7,9 @@
  * renders a control whose action the backend did not advertise.
  */
 
-import { useId } from "react";
-
 import type {
   AutomationDefinitionModel,
   AutomationInventoryCountsModel,
-  AutomationLatestRunModel,
   AutomationMetricsModel,
   AutomationRecordModel,
 } from "../../../entities/operations/automation";
@@ -168,60 +165,9 @@ function resultBadgeClass(status: string | null): string {
   }
 }
 
-const LATEST_RUN_TRIGGER_LABELS: Readonly<Record<string, string>> = {
-  scheduled: "定时触发",
-  manual: "手动运行一次",
-  automation: "自动化任务",
-};
-
-/**
- * One definition's latest *original admitted* run.
- *
- * The backend merges scheduled occurrence evidence with the durable manual
- * Run-once origin, so a manual-only definition reports its real latest result.
- * An unavailable read is labelled as unavailable, never as "no execution yet".
- */
-function latestRunCell(latest: AutomationLatestRunModel | null) {
-  if (latest === null) {
-    return {
-      status: null as string | null,
-      text: "尚无执行",
-      meta: [] as string[],
-    };
-  }
-  if (latest.unavailable) {
-    return {
-      status: null as string | null,
-      text: "最近结果不可用",
-      meta: [latest.nextAction ?? "刷新以重新读取该定义的最新执行结果"],
-    };
-  }
-  const meta: string[] = [];
-  meta.push(
-    latest.trigger
-      ? (LATEST_RUN_TRIGGER_LABELS[latest.trigger] ?? latest.trigger)
-      : "触发方式未知",
-  );
-  if (latest.organized === true) {
-    meta.push(`已整理 ${latest.successItems ?? 0} 项`);
-  } else if (latest.noWork === true) {
-    meta.push("无工作完成");
-  } else if ((latest.uncertainSuccessItems ?? 0) > 0) {
-    meta.push(`效果不确定 ${latest.uncertainSuccessItems} 项`);
-  }
-  return {
-    status: latest.status,
-    text: latest.status
-      ? (RECORD_RESULT_LABELS[latest.status] ?? latest.status)
-      : "状态未知",
-    meta,
-  };
-}
-
 /** One definition row of the reference-style task table. */
 export function AutomationDefinitionRow({
   definition,
-  latestRun,
   onEdit,
   onCopy,
   onRunOnce,
@@ -229,7 +175,6 @@ export function AutomationDefinitionRow({
   highlighted = false,
 }: {
   readonly definition: AutomationDefinitionModel;
-  readonly latestRun: AutomationLatestRunModel | null;
   readonly onEdit: (() => void) | null;
   readonly onCopy: (() => void) | null;
   readonly onRunOnce: (() => void) | null;
@@ -241,7 +186,6 @@ export function AutomationDefinitionRow({
   /** Briefly mark the row just created, saved or copied by this operator. */
   readonly highlighted?: boolean;
 }) {
-  const latest = latestRunCell(latestRun);
   return (
     <tr
       className={rowHighlightClass(undefined, highlighted)}
@@ -268,19 +212,6 @@ export function AutomationDefinitionRow({
         ) : (
           <span title="计划已停用，当前没有下一次定时执行">—</span>
         )}
-      </td>
-      <td>
-        <span className={resultBadgeClass(latest.status)}>{latest.text}</span>
-        {latestRun?.admittedAt && !latestRun.unavailable && (
-          <p className="mf-dashboard-meta">
-            <AutomationTime value={latestRun.admittedAt} />
-          </p>
-        )}
-        {latest.meta.map((line) => (
-          <p key={line} className="mf-dashboard-meta">
-            {line}
-          </p>
-        ))}
       </td>
       <td>
         <div className="mf-actions">
@@ -352,120 +283,39 @@ const RECORD_RESULT_LABELS: Readonly<Record<string, string>> = {
   unknown: "状态未知",
 };
 
-/**
- * One read-only Automation execution record.
- *
- * The row reports the *original* durable result, its real execution window,
- * its concise reason and next step. It never renders linked handling,
- * recovery instructions, navigation, or execution controls.
- */
+/** One read-only Automation execution record; file counts are not flow status. */
 export function AutomationRecordRow({
   record,
-  expanded,
-  onToggle,
 }: {
   readonly record: AutomationRecordModel;
-  readonly expanded: boolean;
-  readonly onToggle: (recordId: string) => void;
 }) {
-  const detailId = useId();
   const outcome = record.recordOutcome;
-  const toggle = () => onToggle(record.recordId);
   return (
-    <>
-      <tr
-        className="mf-automation-record-row"
-        data-automation-record-row={record.recordId}
-        onClick={toggle}
-      >
-        <td>
-          <button
-            type="button"
-            className="mf-automation-record-expand"
-            aria-expanded={expanded}
-            aria-controls={detailId}
-            onClick={(event) => {
-              event.stopPropagation();
-              toggle();
-            }}
-          >
-            <span>
-              {record.definitionName ?? record.definitionId ?? "已移除的定义"}
-            </span>
-            <span aria-hidden="true">{expanded ? "▴" : "▾"}</span>
-          </button>
-          <p className="mf-dashboard-meta">
-            {record.trigger === "scheduled"
-              ? "定时触发"
-              : record.trigger === "manual"
-                ? "手动运行一次"
-                : record.trigger}
-          </p>
-        </td>
-        <td>
-          <span className={resultBadgeClass(outcome.status)}>
-            {RECORD_RESULT_LABELS[outcome.status]}
-          </span>
-          {outcome.noWork && <p className="mf-dashboard-meta">无工作完成</p>}
-        </td>
-        <td className="mf-automation-time">
-          <AutomationTime value={record.executionStartedAt} />
-        </td>
-        <td className="mf-automation-time">
-          <AutomationTime value={record.executionFinishedAt} />
-        </td>
-        <td>
-          {record.totalItems === null
-            ? "—"
-            : `${outcome.successItems}/${record.totalItems}`}
-        </td>
-      </tr>
-      <tr
-        hidden={!expanded}
-        id={detailId}
-        className="mf-automation-record-detail"
-      >
-        <td colSpan={5}>
-          <div className="mf-automation-record-evidence">
-            <div>
-              <h3>执行结果和时间</h3>
-              <p>{outcome.statement}</p>
-              {record.failureStage !== null &&
-                (outcome.status !== "failed" ||
-                  record.failureStage.unavailable) && (
-                  <div className="mf-automation-record-file-results">
-                    <p>
-                      {record.failureStage.unavailable
-                        ? "失败文件证据暂不可用；请刷新记录或到任务中心核对，勿重复执行。"
-                        : record.failureStage.statement}
-                    </p>
-                    {!record.failureStage.unavailable &&
-                      record.failureStage.itemsTruncated && (
-                        <p>仅显示部分失败文件证据。</p>
-                      )}
-                  </div>
-                )}
-              <p>
-                开始：<span>{record.executionStartedAt ?? "—"}</span>
-              </p>
-              <p>
-                结束：<span>{record.executionFinishedAt ?? "—"}</span>
-              </p>
-            </div>
-            {outcome.status === "failed" && (
-              <div>
-                <h3>失败原因</h3>
-                <p>{outcome.failureReason}</p>
-              </div>
-            )}
-            <div>
-              <h3>下一步</h3>
-              <p>{outcome.nextStep}</p>
-            </div>
-          </div>
-        </td>
-      </tr>
-    </>
+    <tr data-automation-record-row={record.recordId}>
+      <td>
+        <span>{record.definitionName ?? record.definitionId}</span>
+        <p className="mf-dashboard-meta">
+          {record.trigger === "scheduled" ? "定时触发" : "手动运行一次"}
+        </p>
+      </td>
+      <td>
+        <span className={resultBadgeClass(outcome.status)}>
+          {RECORD_RESULT_LABELS[outcome.status]}
+        </span>
+        {outcome.noWork && <p className="mf-dashboard-meta">无工作完成</p>}
+      </td>
+      <td className="mf-automation-time">
+        <AutomationTime value={record.executionStartedAt} />
+      </td>
+      <td className="mf-automation-time">
+        <AutomationTime value={record.executionFinishedAt} />
+      </td>
+      <td>
+        {record.totalItems === null
+          ? "—"
+          : `${outcome.successItems}/${record.totalItems}`}
+      </td>
+    </tr>
   );
 }
 

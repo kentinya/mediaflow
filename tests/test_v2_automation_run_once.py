@@ -517,7 +517,7 @@ class RunOnceApiTests(unittest.TestCase):
         )
 
     @staticmethod
-    def stable_records_document(page: dict, *, revision_id: str) -> dict:
+    def stable_records_document(page: dict) -> dict:
         """Replace only volatile identities/times in a real records response.
 
         The shared browser fixture is captured from this exact API document;
@@ -526,19 +526,9 @@ class RunOnceApiTests(unittest.TestCase):
         """
 
         document = copy.deepcopy(page)
-        identities: dict[str, str] = {revision_id: "revision-active"}
-        for record in document["items"]:
-            definition_id = record["historyContext"]["definitionId"]
-            for field in ("recordId", "run_id", "job_id"):
-                value = record.get(field)
-                if isinstance(value, str) and value:
-                    identities[value] = f"record-{definition_id}"
-            task_id = record.get("task_id")
-            if isinstance(task_id, str) and task_id:
-                identities[task_id] = f"task-{definition_id}"
-            worker_id = record.get("worker_id")
-            if isinstance(worker_id, str) and worker_id:
-                identities[worker_id] = "worker-harness"
+        identities = {
+            record["recordId"]: f"record-{record['definitionId']}" for record in document["items"]
+        }
         text = json.dumps(document, sort_keys=True)
         for identity, stable in sorted(identities.items(), key=lambda item: -len(item[0])):
             text = text.replace(identity, stable)
@@ -548,8 +538,16 @@ class RunOnceApiTests(unittest.TestCase):
             text,
         )
         document = json.loads(text)
-        document["items"].sort(key=lambda item: item["historyContext"]["definitionId"])
+        document["items"].sort(key=lambda item: item["definitionId"])
         return document
+
+    @staticmethod
+    def initial_execution(repository, task_id):
+        return dict(
+            repository._connection.execute(
+                "SELECT * FROM task_initial_executions WHERE task_id = ?", (task_id,)
+            ).fetchone()
+        )
 
     def _run_once_service(self, value, provider_factory, runtime):
         from mediaflow.application.automation_definition_execution import (
@@ -1433,7 +1431,7 @@ class RunOnceApiTests(unittest.TestCase):
                 )
                 self.assertTrue(kept["ZMovies/Sub/One.2001.mkv"].primary_completed)
 
-    def test_scheduled_prestart_failure_is_a_complete_read_only_record(self):
+    def test_scheduled_prestart_failure_has_a_compact_read_only_record(self):
         # A healthy empty scope completes as real no-work, while a missing
         # source scope fails the Worker preflight before any formal Task is
         # created.  Both are produced by the production Scheduler and Worker.
@@ -1461,7 +1459,6 @@ class RunOnceApiTests(unittest.TestCase):
             },
         ]
         with self.journey(definitions=definitions) as value:
-            revision = value.managed.active()
             emitted = self.scheduled(value).tick(self.clock.now)
             self.assertEqual(
                 {
@@ -1492,26 +1489,32 @@ class RunOnceApiTests(unittest.TestCase):
             status, page = self.request(value, "GET", "/api/operations/automation/records?limit=20")
             self.assertEqual(200, status, page)
             self.assertEqual(2, page["total"])
-            records = {record["historyContext"]["definitionId"]: record for record in page["items"]}
+            records = {record["definitionId"]: record for record in page["items"]}
             failure = records["missing"]
-            self.assertEqual("failed", failure["status"])
-            self.assertIsNotNone(failure["task_id"])
-            self.assertFalse(failure["result"]["organized"])
-            self.assertFalse(failure["result"]["noWork"])
-            stage = failure["failureStage"]
-            self.assertEqual("linked_task_stage", stage["stage"])
-            self.assertEqual([], stage["items"])
+            self.assertEqual(tasks["missing"].task_id, failure["recordId"])
             self.assertEqual(
-                {"none": 0, "known": 0, "uncertain": 0, "partial": 0},
-                stage["effects"],
+                {"status": "failed", "noWork": False, "successItems": 0},
+                failure["recordOutcome"],
             )
-
-            healthy = records["healthy"]
-            self.assertEqual("completed", healthy["status"])
-            self.assertTrue(healthy["result"]["noWork"])
-            self.assertIsNotNone(healthy["task_id"])
-            self.assertIsNone(healthy["failureStage"])
-            self.assertEqual("task_center", healthy["handoff"]["ownership"])
+            self.assertEqual(tasks["healthy"].task_id, records["healthy"]["recordId"])
+            self.assertEqual(
+                {"status": "completed", "noWork": True, "successItems": 0},
+                records["healthy"]["recordOutcome"],
+            )
+            for record in records.values():
+                self.assertEqual(
+                    {
+                        "recordId",
+                        "definitionId",
+                        "definitionName",
+                        "trigger",
+                        "executionStartedAt",
+                        "executionFinishedAt",
+                        "totalItems",
+                        "recordOutcome",
+                    },
+                    set(record),
+                )
 
             # A refresh is the same bounded read: it creates no Task/Job/grant/
             # discovery and never re-executes the settled failure.
@@ -1524,8 +1527,8 @@ class RunOnceApiTests(unittest.TestCase):
             self.assertEqual([], value.source.mutations)
             self.assertEqual([], value.target.mutations)
             self.assertEqual(
-                self.stable_records_document(page, revision_id=revision.revision_id),
-                self.stable_records_document(refreshed, revision_id=revision.revision_id),
+                self.stable_records_document(page),
+                self.stable_records_document(refreshed),
             )
 
             fixture_path = (
@@ -1537,7 +1540,7 @@ class RunOnceApiTests(unittest.TestCase):
             )
             fixture = json.loads(fixture_path.read_text(encoding="utf-8"))
             self.assertEqual(
-                self.stable_records_document(page, revision_id=revision.revision_id),
+                self.stable_records_document(page),
                 fixture,
             )
 
@@ -1564,17 +1567,15 @@ class RunOnceApiTests(unittest.TestCase):
             # The first automatic stage ended at the terminal settlement, so its
             # write-once evidence records the completed outcome and real window
             # the Automation record publishes.
-            window = value.repository.operations_runs_window(
-                limit=20, automation_admissions=True, record_evidence=True
-            )
-            (item,) = window.page
-            evidence = item.automation_record_evidence
-            self.assertEqual(task.task_id, item.task_id)
-            self.assertEqual("completed", evidence["record_outcome"], evidence)
-            self.assertEqual(1, evidence["success_count"], evidence)
-            self.assertEqual(0, evidence["waiting_count"], evidence)
-            self.assertIsNotNone(evidence["record_started_at"], evidence)
-            self.assertIsNotNone(evidence["record_finished_at"], evidence)
+            (item,) = value.repository.automation_records_window(limit=20).page
+            frozen = self.initial_execution(value.repository, task.task_id)
+            self.assertEqual(task.task_id, item.run_id)
+            self.assertEqual("completed", item.status)
+            self.assertEqual(1, item.success_items)
+            self.assertEqual(1, frozen["success_count"])
+            self.assertEqual(0, frozen["waiting_count"])
+            self.assertIsNotNone(item.started_at)
+            self.assertIsNotNone(item.finished_at)
             status, runs = self.request(
                 value, "GET", "/api/operations/runs?view=all&trigger=manual"
             )
@@ -1815,14 +1816,12 @@ class RunOnceApiTests(unittest.TestCase):
                 "no_work", value.run_once.document(value.run_once.get(run["taskId"]))["phase"]
             )
             # A healthy empty run freezes its own completed no-work stage.
-            window = value.repository.operations_runs_window(
-                limit=20, automation_admissions=True, record_evidence=True
-            )
-            (item,) = [entry for entry in window.page if entry.task_id == run["taskId"]]
-            evidence = item.automation_record_evidence
-            self.assertEqual("completed", evidence["record_outcome"], evidence)
-            self.assertEqual(0, evidence["item_count"], evidence)
-            self.assertEqual(0, evidence["waiting_count"], evidence)
+            (item,) = value.repository.automation_records_window(limit=20).page
+            frozen = self.initial_execution(value.repository, run["taskId"])
+            self.assertEqual("completed", item.status)
+            self.assertTrue(item.no_work)
+            self.assertEqual(0, frozen["item_count"])
+            self.assertEqual(0, frozen["waiting_count"])
         self.media("Movies/One.2001.mkv")
         self.media("Movies/Two.2002.mkv")
         with self.journey(item_limit=150, maximum_files_per_run=1) as value:
@@ -1844,14 +1843,65 @@ class RunOnceApiTests(unittest.TestCase):
             self.assertEqual([], value.target.mutations)
             # A failed first automatic stage freezes its own failed outcome;
             # the record never upgrades it to success after the fact.
-            window = value.repository.operations_runs_window(
-                limit=20, automation_admissions=True, record_evidence=True
+            (item,) = (
+                row
+                for row in value.repository.automation_records_window(limit=20).page
+                if row.run_id == result.task_id
             )
-            (item,) = [entry for entry in window.page if entry.task_id == result.task_id]
-            evidence = item.automation_record_evidence
-            self.assertEqual("failed", evidence["record_outcome"], evidence)
-            self.assertEqual(0, evidence["success_count"], evidence)
-            self.assertIsNotNone(evidence["record_finished_at"], evidence)
+            frozen = self.initial_execution(value.repository, result.task_id)
+            self.assertEqual("failed", item.status)
+            self.assertFalse(item.no_work)
+            self.assertEqual(0, frozen["success_count"])
+            self.assertIsNotNone(item.finished_at)
+
+    def test_records_count_only_latest_primary_effect(self):
+        self.media("Movies/One.2001.mkv")
+        with self.journey(source_scope="Movies") as value:
+            status, admitted = self.admit(value)
+            self.assertEqual(202, status)
+            task_id = admitted["taskId"]
+            self.execute(value)
+            (success,) = value.repository.list_results(task_id)
+
+            def outcome():
+                status, page = self.request(
+                    value, "GET", "/api/operations/automation/records?outcome=completed&limit=1"
+                )
+                self.assertEqual(200, status, page)
+                self.assertEqual({"completed": 1}, page["statusCounts"])
+                (record,) = page["items"]
+                self.assertEqual(task_id, record["recordId"])
+                self.assertEqual(1, record["totalItems"])
+                self.assertFalse(record["recordOutcome"]["noWork"])
+                return record["recordOutcome"]["successItems"]
+
+            self.assertEqual(1, outcome())
+            # A synthetic newer attempt at the identical timestamp supersedes
+            # a successful historical result. Its unknown effect is not success.
+            connection = value.repository._connection
+            with connection:
+                connection.execute(
+                    """
+                    INSERT INTO task_results (
+                        result_id, task_id, item_id, source_storage_id,
+                        source_path, status, created_at, effect_certainty, primary_completed
+                    )
+                    SELECT ?, task_id, item_id, source_storage_id, source_path,
+                        'SUCCESS', created_at, 'attempted_unverified', 0
+                    FROM task_results WHERE result_id = ?
+                    """,
+                    ("z-newest", success.result_id),
+                )
+            self.assertEqual(0, outcome())
+            # The primary may be durably complete despite the latest partial
+            # attachment outcome. Task flow remains a separate fact.
+            with connection:
+                connection.execute(
+                    "UPDATE task_results SET status = 'PARTIAL', primary_completed = 1 "
+                    "WHERE result_id = 'z-newest'"
+                )
+            self.assertEqual(1, outcome())
+            self.assertEqual(2, len(value.repository.list_results(task_id)))
 
     def test_effective_ceiling_is_one_hundred_and_small_scope_completes(self):
         self.media("One.2001.mkv")
@@ -2669,12 +2719,12 @@ class RunOnceApiTests(unittest.TestCase):
                 value, "GET", "/api/operations/automation/records?limit=20"
             )
             self.assertEqual(200, status, records)
-            record = next(item for item in records["items"] if item.get("task_id") == task.task_id)
+            record = next(item for item in records["items"] if item["recordId"] == task.task_id)
             outcome = record["recordOutcome"]
             self.assertEqual("completed", outcome["status"], outcome)
-            self.assertIn("部分成功 1", outcome["statement"], outcome)
-            self.assertIn("失败 1", outcome["statement"], outcome)
-            self.assertNotIn("部分成功 1，失败 2", outcome["statement"], outcome)
+            self.assertEqual(0, outcome["successItems"])
+            self.assertEqual(2, record["totalItems"])
+            self.assertFalse(outcome["noWork"])
             # The same-version Task keeps both independent facts and no replay.
             self.assertEqual(1, len(value.repository.list_tasks()))
             self.assertTrue((self.source_root / "One.2001.mkv").exists())
@@ -3611,31 +3661,18 @@ class RunOnceApiTests(unittest.TestCase):
             self.assertEqual(200, status, running_page)
             self.assertEqual(0, running_page["total"], running_page["items"])
 
-            # The Automation record reads the same failed flow with the
-            # current file success and the current explanation: no recovered
-            # completion, no obsolete waiting reason, no fabricated failure.
+            # Failed flow and a proven successful file stay independent.
             records_route = "/api/operations/automation/records?limit=20"
             status, records = self.request(value, "GET", records_route)
             self.assertEqual(200, status, records)
             self.assertEqual(1, records["total"], records["items"])
             self.assertEqual({"failed": 1}, records["statusCounts"], records["statusCounts"])
             (record,) = records["items"]
-            self.assertEqual(task_id, record["task_id"], record)
-            self.assertEqual("failed", record["status"], record)
-            self.assertEqual("failed", record["result"]["status"], record)
-            self.assertFalse(record["recovered_completion"], record)
-            self.assertEqual("failed", record["recordOutcome"]["status"], record)
-            self.assertEqual(1, record["recordOutcome"]["successItems"], record)
-            self.assertIn("已确认整理 1 个文件", record["recordOutcome"]["statement"], record)
-            # The statement reports the flow failure, never a completion.
-            self.assertTrue(
-                record["recordOutcome"]["statement"].startswith("本次失败"),
-                record,
+            self.assertEqual(task_id, record["recordId"], record)
+            self.assertEqual(
+                {"status": "failed", "noWork": False, "successItems": 1},
+                record["recordOutcome"],
             )
-            self.assertNotIn("等待人工决定", record["recordOutcome"]["failureReason"], record)
-            # The flow failure keeps a bounded stage explanation and the raw
-            # injected exception never surfaces anywhere in the document.
-            self.assertIsNotNone(record["failureStage"], record)
             self.assertNotIn("database is locked", json.dumps(record, ensure_ascii=False))
             status, failed_only = self.request(value, "GET", records_route + "&outcome=failed")
             self.assertEqual(200, status, failed_only)
@@ -3681,21 +3718,16 @@ class RunOnceApiTests(unittest.TestCase):
         # A same-version reopen reads the identical durable flow status,
         # record evidence and metric contribution.
         with SQLiteTaskRepository(str(self.root / "runtime.sqlite3")) as reopened:
-            window = reopened.operations_runs_window(
-                limit=20, automation_admissions=True, record_evidence=True
+            (persisted,) = reopened.automation_records_window(limit=20).page
+            self.assertEqual(task_id, persisted.run_id)
+            self.assertEqual("failed", persisted.status)
+            self.assertEqual(1, persisted.success_items)
+            self.assertFalse(reopened.operations_run(task_id).recovered_completion)
+            frozen = self.initial_execution(reopened, task_id)
+            self.assertEqual(1, frozen["waiting_count"], frozen)
+            self.assertFalse(
+                any(item.status.value == "waiting_confirm" for item in reopened.list_items(task_id))
             )
-            (persisted,) = window.page
-            self.assertEqual(task_id, persisted.task_id)
-            self.assertEqual("failed", persisted.status.value, persisted)
-            self.assertFalse(persisted.recovered_completion)
-            self.assertEqual(1, persisted.organization_success_items, persisted)
-            evidence = persisted.automation_record_evidence or {}
-            self.assertEqual("failed", evidence["record_outcome"], evidence)
-            # The frozen first stage keeps its historical waiting fact while
-            # the current explanation columns read the resolved current truth.
-            self.assertEqual(1, evidence["waiting_count"], evidence)
-            self.assertEqual(0, evidence["current_waiting_count"], evidence)
-            self.assertEqual(1, evidence["current_success_count"], evidence)
             persisted_metrics = reopened.automation_run_metrics(
                 current_start=self.clock.now - timedelta(days=1),
                 current_end=self.clock.now + timedelta(days=1),
@@ -3750,12 +3782,11 @@ class RunOnceApiTests(unittest.TestCase):
                 self.assertEqual(1, page["total"], (label, page["items"]))
                 self.assertEqual(1, sum(page["statusCounts"].values()), label)
                 (record,) = page["items"]
-                self.assertEqual(task_id, record["task_id"], label)
+                self.assertEqual(task_id, record["recordId"], label)
                 return record
 
             before = original_record("before recovery")
-            self.assertEqual("definition-run-once", before["origin"]["kind"])
-            self.assertEqual("nightly", before["origin"]["definitionId"])
+            self.assertEqual("nightly", before["definitionId"])
             self.assertEqual("manual", before["trigger"])
             started_at = before["executionStartedAt"]
             self.assertIsNotNone(started_at)
@@ -3773,8 +3804,6 @@ class RunOnceApiTests(unittest.TestCase):
             self.assertEqual("running", original_outcome["status"], original_outcome)
             self.assertFalse(original_outcome["noWork"])
             self.assertEqual(1, original_outcome["successItems"], original_outcome)
-            self.assertIn("等待人工处理", original_outcome["statement"], original_outcome)
-            self.assertIn("任务中心", original_outcome["nextStep"], original_outcome)
 
             # Slice 48 RO-4: the same original admitted Task stays outside the
             # rate while required human work is unfinished; it is not counted
@@ -3897,11 +3926,10 @@ class RunOnceApiTests(unittest.TestCase):
 
             after = original_record("after recovery")
             self.assertEqual(before["recordId"], after["recordId"])
-            self.assertEqual(before["origin"], after["origin"])
             self.assertEqual(before["trigger"], after["trigger"])
             self.assertEqual(
-                before["historyContext"]["definitionId"],
-                after["historyContext"]["definitionId"],
+                before["definitionId"],
+                after["definitionId"],
             )
             # The original stage's own frozen facts: the first execution's real
             # start and end and its "1 success, 1 unresolved" outcome survive
@@ -3921,26 +3949,13 @@ class RunOnceApiTests(unittest.TestCase):
             )
             self.assertEqual(200, status, completed_only)
             self.assertEqual(1, completed_only["total"], completed_only["items"])
-            # The run's current aggregate stays the Task's own live truth: the
-            # same Task really completed both files, while the original record
-            # above kept the first stage's facts and the recovery progress is
-            # reported separately.
-            self.assertEqual("completed", after["result"]["status"])
-            self.assertTrue(after["result"]["organized"])
-            self.assertEqual(2, after["result"]["successItems"])
-            # A48-01 amendment: the durable flow really completed through this
-            # exact same-Task recovery and every necessary file effect is
-            # proven, so the run publishes the recovered-completion facet —
-            # "已完成（恢复成功）".  A durably failed/partial flow can never
-            # publish it (that override is the regression the amendment removed).
-            self.assertTrue(after["recovered_completion"])
-            # The recovery progress is reported separately from the outcome.
-            self.assertEqual("resolved", after["handling"]["state"], after["handling"])
-            self.assertEqual(1, after["handling"]["resolvedItems"], after["handling"])
+            self.assertEqual(2, after["recordOutcome"]["successItems"])
+            self.assertTrue(value.repository.operations_run(task_id).recovered_completion)
+            self.assertTrue(
+                value.repository.has_verified_recovery_follow_up(items["One.2001.mkv"].item_id)
+            )
 
-            # The original run is counted exactly once in the metric cohorts
-            # around the fixture's own clock, and stays the definition's latest
-            # original admitted run after the same-Task recovery.
+            # The original run is still counted exactly once in the metric cohort.
             metrics = value.repository.automation_run_metrics(
                 current_start=value.clock.now - timedelta(days=1),
                 current_end=value.clock.now + timedelta(days=1),
@@ -3963,11 +3978,6 @@ class RunOnceApiTests(unittest.TestCase):
             self.assertEqual(0, completed_metrics["monthToDateCancelled"], completed_metrics)
             self.assertEqual(1.0, completed_metrics["successRate"], completed_metrics)
             self.assertEqual(0, completed_metrics["monthToDateNoWork"], completed_metrics)
-            latest = value.repository.automation_latest_admitted_runs()
-            self.assertEqual(["nightly"], list(latest), latest)
-            self.assertEqual(task_id, latest["nightly"]["runId"])
-            self.assertEqual(task_id, latest["nightly"]["taskId"])
-
         with SQLiteTaskRepository(str(self.root / "runtime.sqlite3")) as reopened:
             persisted_metrics = reopened.automation_run_metrics(
                 current_start=self.clock.now - timedelta(days=1),
@@ -3978,24 +3988,19 @@ class RunOnceApiTests(unittest.TestCase):
             self.assertEqual(1, persisted_metrics["currentAdmitted"], persisted_metrics)
             self.assertEqual(1, persisted_metrics["currentEvaluated"], persisted_metrics)
             self.assertEqual(1, persisted_metrics["currentCompleted"], persisted_metrics)
-            window = reopened.operations_runs_window(
-                limit=20, automation_admissions=True, record_evidence=True
-            )
-            self.assertEqual(1, window.total, [item.task_id for item in window.page])
-            self.assertEqual(1, sum(window.status_counts.values()))
+            window = reopened.automation_records_window(limit=20)
+            self.assertEqual(1, window.total)
+            self.assertEqual({"completed": 1}, window.status_counts)
             (item,) = window.page
-            self.assertEqual(task_id, item.task_id)
-            evidence = item.automation_record_evidence
-            # Slice 48 RO-4: the flow outcome follows the recovered Task's
-            # current status; the frozen original stage keeps its own window
-            # and its "1 success, 1 unresolved" item evidence.
-            self.assertEqual("completed", evidence["record_outcome"], evidence)
-            self.assertEqual("completed", evidence["original_status"], evidence)
-            self.assertEqual(2, evidence["item_count"], evidence)
-            self.assertEqual(1, evidence["success_count"], evidence)
-            self.assertEqual(1, evidence["waiting_count"], evidence)
-            self.assertEqual(started_at, evidence["record_started_at"], evidence)
-            self.assertEqual(finished_at, evidence["record_finished_at"], evidence)
+            self.assertEqual(task_id, item.run_id)
+            self.assertEqual("completed", item.status)
+            self.assertEqual(2, item.success_items)
+            frozen = self.initial_execution(reopened, task_id)
+            self.assertEqual(2, frozen["item_count"])
+            self.assertEqual(1, frozen["success_count"])
+            self.assertEqual(1, frozen["waiting_count"])
+            self.assertEqual(started_at, item.started_at)
+            self.assertEqual(finished_at, item.finished_at)
 
     def _run_manual_execution_worker(self, value, *, prefix: str):
         """The real resident Worker branch that executes a confirmed exact subset."""
@@ -4129,7 +4134,6 @@ class RunOnceApiTests(unittest.TestCase):
             # the recovery is waiting for the operator's decision.
             self.assertEqual("running", first_outcome["status"], first_outcome)
             self.assertEqual(0, first_outcome["successItems"], first_outcome)
-            self.assertIn("等待人工处理", first_outcome["statement"], first_outcome)
             first_started = first_record["executionStartedAt"]
             first_finished = first_record["executionFinishedAt"]
             self.assertIsNotNone(first_started)
@@ -4254,18 +4258,11 @@ class RunOnceApiTests(unittest.TestCase):
             self.assertEqual(200, status, page)
             self.assertEqual(1, page["total"], page["items"])
             (record,) = page["items"]
-            self.assertEqual(task_id, record["task_id"])
-            self.assertEqual("scheduled", record["trigger"], record)
-            self.assertEqual("definition-scheduled", record["origin"]["kind"], record)
-            self.assertEqual("completed", record["result"]["status"], record)
-            self.assertTrue(record["result"]["organized"], record)
-            self.assertEqual("resolved", record["handling"]["state"], record["handling"])
-            # Slice 48 RO-4: the record's flow outcome is the same Task's
-            # current durable status — the legal same-Task recovery completed
-            # it, so the record reads completed now.  The original stage's
-            # frozen window below never moves, and the recovery itself is
-            # reported separately through ``handling``.
+            self.assertEqual(task_id, record["recordId"])
+            self.assertEqual("scheduled", record["trigger"])
+            self.assertEqual("nightly-kernel", record["definitionId"])
             self.assertEqual("completed", record["recordOutcome"]["status"], record)
+            self.assertEqual(1, record["recordOutcome"]["successItems"], record)
             self.assertEqual(first_started, record["executionStartedAt"], record)
             self.assertEqual(first_finished, record["executionFinishedAt"], record)
             status, failed_only = self.request(

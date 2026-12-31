@@ -1,9 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import type { ComponentProps } from "react";
-import type {
-  AutomationDefinitionModel,
-  AutomationLatestRunModel,
-} from "../../../entities/operations/automation";
+import type { AutomationDefinitionModel } from "../../../entities/operations/automation";
 import type { AutomationDefinitionsRead } from "../../../shared/api/automation-api";
 import { AuthorizedReadBoundary } from "../../../shared/auth/AuthorizedReadBoundary";
 import { ScrollRegion } from "../../../shared/ui/scroll-area";
@@ -18,7 +15,6 @@ export function AutomationDefinitionsTab({
   readback,
   listKey,
   displayedDefinitionItems,
-  latestRuns,
   copyAvailable,
   copyUnavailableReason,
   onReadFirstPage,
@@ -28,7 +24,7 @@ export function AutomationDefinitionsTab({
   onRunOnce,
 }: Pick<
   ComponentProps<typeof DefinitionsTab>,
-  "onEdit" | "onCopy" | "onRemove" | "onRunOnce" | "latestRuns"
+  "onEdit" | "onCopy" | "onRemove" | "onRunOnce"
 > & {
   readonly definitions: ReturnType<typeof useAutomationDefinitions>;
   readonly viewListQuery: ReturnType<
@@ -118,7 +114,6 @@ export function AutomationDefinitionsTab({
                   }}
                   scrollMemoryKey={listKey}
                   initialized={data.model.activeConfiguration !== null}
-                  latestRuns={latestRuns}
                   highlightedDefinitionId={highlightedDefinitionId}
                   onEdit={onEdit}
                   copyAllowed={copyAvailable && !data.model.capacityReached}
@@ -146,7 +141,6 @@ function DefinitionsTab({
   page,
   scrollMemoryKey,
   initialized,
-  latestRuns,
   highlightedDefinitionId,
   onEdit,
   copyAllowed,
@@ -166,7 +160,6 @@ function DefinitionsTab({
     readonly previousCursor: string | null;
   } | null;
   readonly initialized: boolean;
-  readonly latestRuns: Readonly<Record<string, AutomationLatestRunModel>>;
   readonly highlightedDefinitionId: string | null;
   readonly copyAllowed: boolean;
   readonly copyUnavailableReason: string | null;
@@ -233,9 +226,6 @@ function DefinitionsTab({
                   <th scope="col" className="mf-automation-col-next">
                     下次运行
                   </th>
-                  <th scope="col" className="mf-automation-col-result">
-                    最近结果
-                  </th>
                   <th scope="col" className="mf-automation-col-actions">
                     操作
                   </th>
@@ -247,7 +237,6 @@ function DefinitionsTab({
                     <AutomationDefinitionRow
                       key={definition.document.id}
                       definition={definition}
-                      latestRun={latestRuns[definition.document.id] ?? null}
                       onEdit={() => onEdit(definition.document.id)}
                       onCopy={copyAllowed ? () => onCopy(definition) : null}
                       onRemove={(entry) => onRemove(definition, entry)}

@@ -258,11 +258,10 @@ def automation_occurrence_document(document: dict) -> dict:
 class AutomationInventory:
     """Read Active definition inventory, including its bounded operator actions."""
 
-    def __init__(self, configuration_service, configuration_objects, occurrences, repository):
+    def __init__(self, configuration_service, configuration_objects, occurrences):
         self._configuration_service = configuration_service
         self._configuration_objects = configuration_objects
         self._automation_occurrences = occurrences
-        self._repository = repository
 
     _AUTOMATION_DEFINITIONS_QUERY_FIELDS = frozenset(
         {
@@ -277,7 +276,7 @@ class AutomationInventory:
     )
 
     _AUTOMATION_DEFINITION_SORTS = frozenset(
-        {"id", "name", "enabled", "nextRun", "latest", "limit", "published"}
+        {"id", "name", "enabled", "nextRun", "limit", "published"}
     )
 
     _AUTOMATION_INVENTORY_CAP = AUTOMATION_DEFINITION_CAP
@@ -328,8 +327,8 @@ class AutomationInventory:
         raw_direction = values.get("direction", [""])[0]
         if raw_direction in {"", "auto"}:
             # The default order visits the most operationally relevant rows
-            # first for schedule/result orderings and alphabetical otherwise.
-            direction = "desc" if sort in {"nextRun", "latest"} else "asc"
+            # first for schedule ordering and alphabetical otherwise.
+            direction = "desc" if sort == "nextRun" else "asc"
         elif raw_direction in {"asc", "desc"}:
             direction = raw_direction
         else:
@@ -363,17 +362,8 @@ class AutomationInventory:
         }
 
     @staticmethod
-    def _sort_key(document: dict, sort: str, latest: dict | None = None):
-        """One stable, total ordering key over a projected definition document.
-
-        ``latest`` is the definition's authoritative latest *original admitted*
-        run (manual or scheduled) — the same value the row publishes — so the
-        ``最近结果`` ordering sorts by the actual latest processing outcome. A
-        manual-only history is therefore ordered by its real admission instead
-        of by an empty scheduled occurrence, and a never-run or unreadable row
-        sorts by the empty key instead of borrowing an unrelated diagnostic.
-        The definition identity is the deterministic tie in every ordering.
-        """
+    def _sort_key(document: dict, sort: str):
+        """Order by the selected field, with a deterministic definition-ID tie."""
 
         body = document
         occurrence = document.get("occurrenceState") or {}
@@ -383,13 +373,6 @@ class AutomationInventory:
             return (1 if body.get("enabled") is True else 0, str(body.get("id", "")))
         if sort == "nextRun":
             return (str(occurrence.get("nextRunAt") or ""), str(body.get("id", "")))
-        if sort == "latest":
-            admitted_at = ""
-            if isinstance(latest, dict) and latest.get("unavailable") is not True:
-                value = latest.get("admittedAt")
-                if isinstance(value, str):
-                    admitted_at = value
-            return (admitted_at, str(body.get("id", "")))
         if sort == "limit":
             return (int(body.get("itemLimit") or 0), str(body.get("id", "")))
         return (str(body.get("name", "")).casefold(), str(body.get("id", "")))
@@ -415,7 +398,6 @@ class AutomationInventory:
                     "inventory": self._counts([]),
                 },
                 "inventoryCounts": self._counts([]),
-                "latestAdmittedRuns": {},
                 "query": self._query_echo(query),
                 "itemsTruncatedByCap": False,
                 "previous_cursor": None,
@@ -450,45 +432,35 @@ class AutomationInventory:
             }
         detail = self._configuration_objects.revision_detail(active.revision_id)
         all_items = detail["objects"].get("automationTaskDefinitions", [])
-        # Focused publication appends new definitions and edits in place.
-        position = {str(item["id"]): index for index, item in enumerate(all_items)}
+        # Keep the full bounded inventory as the filter/search/sort basis.
+        capped = len(all_items) > self._AUTOMATION_INVENTORY_CAP
         at_capacity = len(all_items) >= self._AUTOMATION_INVENTORY_CAP
-        projected = self._automation_occurrences.project_definitions(
-            all_items,
-            configuration=active.summary(),
-        )
-        items = [
-            automation_definition_document(
-                value,
-                principal=principal,
-                active=active,
+        values = all_items[: self._AUTOMATION_INVENTORY_CAP]
+        # Focused publication appends new definitions and edits in place.
+        position = {str(item["id"]): index for index, item in enumerate(values)}
+        next_runs = self._automation_occurrences.next_run_times(tuple(position))
+        items = []
+        for value in values:
+            next_run = next_runs.get(str(value["id"]))
+            items.append(
+                automation_definition_document(
+                    {**value, "nextRunAt": next_run, "occurrenceState": {"nextRunAt": next_run}},
+                    principal=principal,
+                    active=active,
+                )
             )
-            for value in projected
-        ]
-        # The complete published inventory is the filter/search/sort basis; the
-        # bounded page below is only a window over it, so no published
-        # definition is hidden behind a hidden prefix.
-        capped = len(items) > self._AUTOMATION_INVENTORY_CAP
-        if capped:
-            items = items[: self._AUTOMATION_INVENTORY_CAP]
         # The full-population inventory aggregates are computed from the complete
         # published definition population the backend holds, *before* the
         # submitted filters and the page window.  A filtered or paged read
         # therefore never changes the cards.
         inventory_counts = self._counts(items)
-        # The latest processing outcome/time is the newest *original admitted* run
-        # per definition, whether scheduled or manual, so a manual-only history is
-        # never hidden behind an empty scheduled-occurrence projection.
-        latest_runs = self._latest_runs(items)
         filtered = [item for item in items if self._matches(item, query)]
         ordered = sorted(
             filtered,
             key=(
                 (lambda item: -position[str(item.get("id"))])
                 if query["sort"] == "published"
-                else lambda item: self._sort_key(
-                    item, query["sort"], latest_runs.get(str(item.get("id", "")))
-                )
+                else lambda item: self._sort_key(item, query["sort"])
             ),
             reverse=query["direction"] == "desc",
         )
@@ -504,7 +476,6 @@ class AutomationInventory:
             "truncated": has_next or capped,
             "metrics": {**metrics, "inventory": inventory_counts},
             "inventoryCounts": inventory_counts,
-            "latestAdmittedRuns": latest_runs,
             "query": self._query_echo(query),
             "itemsTruncatedByCap": capped,
             "previous_cursor": self._cursor(
@@ -560,51 +531,6 @@ class AutomationInventory:
             "basis": "exact_current_active",
             "scope": "full_authorized_population",
         }
-
-    def _latest_runs(self, items: list[dict]) -> dict[str, dict[str, object]]:
-        """Latest original admitted run per definition, from one durable read.
-
-        The durable read returns the newest *original admitted* run per
-        definition whether the Scheduler emitted it or the operator deliberately
-        started it once, so a manual-only history reports its real latest
-        result.  A successful read that simply holds no run for a definition is
-        a legitimate empty history ("no execution yet"), which is a different
-        fact from an unreadable history; only a failed/unavailable read is
-        published as ``unavailable``.  No scheduled-occurrence diagnostic is
-        merged in, so a blocked/disabled emission that never became an admitted
-        run can never masquerade as a processing result.
-        """
-
-        reader = getattr(self._repository, "automation_latest_admitted_runs", None)
-        admitted: dict[str, dict[str, object]] | None = None
-        if callable(reader):
-            try:
-                value = reader()
-            except Exception:
-                # A failed read stays explicitly unavailable per definition; it
-                # is never published as an empty ("no execution yet") history.
-                admitted = None
-            else:
-                admitted = value if isinstance(value, dict) else None
-        latest: dict[str, dict[str, object]] = {}
-        for item in items:
-            definition_id = str(item.get("id", ""))
-            if not definition_id:
-                continue
-            run = admitted.get(definition_id) if admitted is not None else None
-            if isinstance(run, dict) and run:
-                latest[definition_id] = dict(run)
-                continue
-            if admitted is None:
-                latest[definition_id] = {
-                    "definitionId": definition_id,
-                    "unavailable": True,
-                    "nextAction": (
-                        "the durable admitted-run history could not be read; refresh "
-                        "to re-read this definition's latest result"
-                    ),
-                }
-        return latest
 
     @staticmethod
     def _matches(document: dict, query: dict) -> bool:

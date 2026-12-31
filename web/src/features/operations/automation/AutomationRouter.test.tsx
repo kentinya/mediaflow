@@ -305,7 +305,6 @@ function listDocument(
     truncated: false,
     metrics: metricsDocument(),
     inventoryCounts: inventoryCountsDocument(),
-    latestAdmittedRuns: {},
     query: inventoryQueryDocument(),
     itemsTruncatedByCap: false,
     next_cursor: null,
@@ -394,11 +393,10 @@ describe("V2 Automation journey", () => {
     expect(
       within(main).queryByText(/统计范围：|统计时区：|skipped files/),
     ).toBeNull();
-    // The reference-style table publishes the definition's real schedule and
-    // its truthful "no result yet" state.
+    // The definition table shows the real schedule without reading run history.
     expect(await screen.findByText(/Nightly automation/)).toBeVisible();
     expect(screen.getByText(/每隔 3600 秒/)).toBeVisible();
-    expect(screen.getByText(/尚无执行/)).toBeVisible();
+    expect(screen.queryByRole("columnheader", { name: "最近结果" })).toBeNull();
     // The full-population cards come from the backend metrics document, not
     // from the rendered page rows.
     expect(await screen.findByText("自动化任务数")).toBeVisible();
