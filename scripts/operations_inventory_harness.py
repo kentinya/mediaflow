@@ -3090,6 +3090,25 @@ def task_result_state(state: AppState, *, task_id: str | None = None) -> dict[st
     }
 
 
+RECOVERY_FEEDBACK_SCOPE = "RecoveryFeedback/电影"
+RECOVERY_FEEDBACK_FILES = (
+    "西游记之大圣归来.2015.mkv",
+    "银河续作测试.2015.mkv",
+    "风暴续作测试.2015.mkv",
+)
+
+
+def seed_recovery_feedback_scope(state: AppState) -> dict[str, object]:
+    root = state.managed.root / "source" / RECOVERY_FEEDBACK_SCOPE
+    root.mkdir(parents=True, exist_ok=True)
+    stamp = (datetime.now(UTC) - timedelta(hours=2)).timestamp()
+    for filename in RECOVERY_FEEDBACK_FILES:
+        source = root / filename
+        source.write_bytes(b"synthetic same-batch recovery media")
+        os.utime(source, (stamp, stamp))
+    return {"scope": RECOVERY_FEEDBACK_SCOPE, "files": RECOVERY_FEEDBACK_FILES}
+
+
 def manual_file_state(state: AppState, filename: str = "Three.2003.mkv") -> dict[str, object]:
     """Return relative-only state for one new-task synthetic source file.
 
@@ -3138,6 +3157,7 @@ def manual_file_state(state: AppState, filename: str = "Three.2003.mkv") -> dict
         f"SeasonProbe/{SEASON_PROBE_TITLE}.2024.S04E01.mkv",
         "电视剧/锦衣之下.S01E01.mkv",
         *bilingual_targets,
+        *(f"{RECOVERY_FEEDBACK_SCOPE}/{name}" for name in RECOVERY_FEEDBACK_FILES),
     )
     if filename not in allowed:
         raise RuntimeError(f"harness: unknown manual-file-state file {filename!r}")
@@ -5164,6 +5184,8 @@ def application(environ, start_response):
             query = urllib.parse.parse_qs(str(environ.get("QUERY_STRING", "")))
             task_id = (query.get("taskId") or [""])[0]
             document = operations_origin_state(STATE, task_id=task_id)
+        elif path == "/__harness__/seed-recovery-feedback-scope" and method == "POST":
+            document = seed_recovery_feedback_scope(STATE)
         elif path == "/__harness__/manual-file-state" and method == "GET":
             query = urllib.parse.parse_qs(str(environ.get("QUERY_STRING", "")))
             requested_file = (query.get("file") or ["Three.2003.mkv"])[0]

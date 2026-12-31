@@ -25,6 +25,13 @@ function nativeAnalysis(
     readable: true,
     queue_state: queueState,
     machine_stage: machineStage,
+    item_state:
+      queueState === "waiting_human"
+        ? "retry_available"
+        : (queueState === "queued" || queueState === "claimed") &&
+            machineStage === "analysis"
+          ? "waiting_for_batch"
+          : null,
   };
 }
 
@@ -1130,10 +1137,11 @@ describe("TaskItemRecoveryPanel", () => {
     );
 
     expect(await within(panel).findByText(/共享队列已满/)).toBeVisible();
-    // The same save/analyse action remains in the saved decision's own place;
-    // no second independent analysis button is introduced.
     expect(
-      within(panel).getByRole("button", { name: "保存并重新分析" }),
+      within(panel).queryByRole("button", { name: "保存并重新分析" }),
+    ).toBeNull();
+    expect(
+      within(panel).getByRole("button", { name: /^重新分析$/ }),
     ).toBeEnabled();
     expect(
       calls.filter((call) => call.method === "POST").map((call) => call.path),
@@ -2563,10 +2571,11 @@ describe("TaskItemRecoveryPanel", () => {
     );
 
     expect(await within(panel).findByText(/共享队列已满/)).toBeVisible();
-    // The saved decision keeps the same nearby save/analyse action while the
-    // queue is full; no second command was sent without it.
+    expect(
+      within(panel).queryByRole("button", { name: "保存并重新分析" }),
+    ).toBeNull();
     const retry = within(panel).getByRole("button", {
-      name: "保存并重新分析",
+      name: /^重新分析$/,
     });
     expect(retry).toBeEnabled();
     await user.click(retry);
@@ -2773,7 +2782,7 @@ describe("TaskItemRecoveryPanel", () => {
       }),
     ).toBeVisible();
     const retry = within(panel).getByRole("button", {
-      name: "保存并重新分析",
+      name: /^重新分析$/,
     });
     expect(retry).toBeEnabled();
     await user.click(retry);
@@ -2784,12 +2793,10 @@ describe("TaskItemRecoveryPanel", () => {
     expect(posts).toEqual(["/api/tasks/task-1/items/item-1/recovery/continue"]);
   });
 
-  it("re-enables only the same analysis action after a read proves non-admission", async () => {
+  it("does not replay a lost analysis request when a read shows only unchanged human waiting", async () => {
     const user = userEvent.setup();
     authStore.setToken("task-recovery-test-token");
-    // The decision is saved.  The analysis POST response is lost while the
-    // durable scheduling row stays human-waiting, so the request was not
-    // admitted.  Only the readback may prove that and re-enable the action.
+    // A read of human waiting could arrive before the original POST commits.
     const currentRecovery = recognitionRecovery(true);
     const posts: string[] = [];
     vi.stubGlobal(
@@ -2844,10 +2851,12 @@ describe("TaskItemRecoveryPanel", () => {
     });
     await user.click(
       await within(panel).findByRole("button", {
-        name: "保存并重新分析",
+        name: /^重新分析$/,
       }),
     );
-    expect(await within(panel).findByText(/服务响应无法确认/)).toBeVisible();
+    expect(
+      await within(panel).findByText(/未能确认本次分析结果/),
+    ).toBeVisible();
     expect(
       within(panel).queryByRole("button", { name: "保存并重新分析" }),
     ).toBeNull();
@@ -2858,17 +2867,14 @@ describe("TaskItemRecoveryPanel", () => {
       }),
     );
     expect(
-      await within(panel).findByText(/未受理这次分析。原决定仍保留/),
+      await within(panel).findByText(/分析结果仍待核对。原决定已保留/),
     ).toBeVisible();
-    const retry = within(panel).getByRole("button", {
-      name: "保存并重新分析",
-    });
-    await user.click(retry);
-    expect(await within(panel).findByText(/服务响应无法确认/)).toBeVisible();
-    expect(posts).toEqual([
-      "/api/tasks/task-1/items/item-1/recovery/continue",
-      "/api/tasks/task-1/items/item-1/recovery/continue",
-    ]);
+    expect(
+      within(panel).queryByRole("button", {
+        name: /保存并重新分析|^重新分析$/,
+      }),
+    ).toBeNull();
+    expect(posts).toEqual(["/api/tasks/task-1/items/item-1/recovery/continue"]);
   });
 
   it("keeps the saved-decision action for an automatic Task while the flow itself still reads running", async () => {
@@ -2941,7 +2947,7 @@ describe("TaskItemRecoveryPanel", () => {
       }),
     ).toBeVisible();
     const retry = within(panel).getByRole("button", {
-      name: "保存并重新分析",
+      name: /^重新分析$/,
     });
     expect(retry).toBeEnabled();
 
@@ -2953,11 +2959,13 @@ describe("TaskItemRecoveryPanel", () => {
       name: "条目审核与恢复",
     });
     const reopenedRetry = await within(reopened).findByRole("button", {
-      name: "保存并重新分析",
+      name: /^重新分析$/,
     });
     await user.click(reopenedRetry);
 
-    expect(await within(reopened).findByText(/正在重新分析/)).toBeVisible();
+    expect(
+      await within(reopened).findByText(/等待原批次重新分析/),
+    ).toBeVisible();
     expect(
       within(reopened).queryByRole("button", { name: "保存并重新分析" }),
     ).toBeNull();
@@ -3035,7 +3043,9 @@ describe("TaskItemRecoveryPanel", () => {
       within(panel).getByRole("button", { name: "保存并重新分析" }),
     );
 
-    expect(await within(panel).findByText(/服务响应无法确认/)).toBeVisible();
+    expect(
+      await within(panel).findByText(/未能确认本次分析结果/),
+    ).toBeVisible();
     expect(continuationAttempts).toBe(1);
     expect(
       within(panel).queryByRole("button", { name: "保存并重新分析" }),
@@ -3046,9 +3056,7 @@ describe("TaskItemRecoveryPanel", () => {
       }),
     );
 
-    expect(
-      await within(panel).findByText(/决定已保存，原任务正在生成新方案/),
-    ).toBeVisible();
+    expect(await within(panel).findByText("等待原批次重新分析")).toBeVisible();
     expect(
       within(panel).queryByRole("button", { name: "保存并重新分析" }),
     ).toBeNull();

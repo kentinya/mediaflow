@@ -127,6 +127,18 @@ class TaskItemStatus(StrEnum):
         }
 
 
+SAVED_RECOVERY_DECISION_STAGES = frozenset(
+    {
+        "recognition_resolved",
+        "metadata_resolved",
+        "metadata_correction_resolved",
+        "classification_resolved",
+        "conflict_resolved",
+    }
+)
+RECOVERY_ANALYSIS_STAGE = "continuation_analyzing"
+
+
 #: The TaskItem states in which one concrete source is *settled*: the item has
 #: recorded its own durable outcome and no further organizing work of that item is
 #: pending.  Every other state — queued, processing, waiting for a

@@ -23,7 +23,7 @@ export function recoveryOutcomeMessage(code: string, status: number): string {
     return "条目已变化。先重新读取当前证据，再决定下一步。";
   }
   if (code === "capacity_full" || code === "queue_full") {
-    return "共享队列已满：已保存的决定、当前摘要和结果都保留，未登记自动继续。等待其他整理结束或进入人工等待后，再次点击“保存并重新分析”只补做分析。 ";
+    return "共享队列已满，分析未受理。队列有空位后可沿用原决定重新分析。";
   }
   if (code === "continuation_exists") {
     return "此条目已有持久化续作。先读取该续作的状态，不要提交第二份。";

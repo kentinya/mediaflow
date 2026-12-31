@@ -426,6 +426,174 @@ test("Task Center keeps real Run once progress readable before the total is know
   await expect(task).toBeFocused();
 });
 
+test("saved Metadata waits for the running batch after analysis returns 409", async ({
+  page,
+}, testInfo) => {
+  const seeded = await page.request.post(
+    "/__harness__/seed-recovery-feedback-scope",
+  );
+  expect(seeded.ok()).toBe(true);
+  const { scope, files } = (await seeded.json()) as {
+    scope: string;
+    files: string[];
+  };
+  const [filename] = files;
+  const sourcePath = `${scope}/${filename}`;
+  const readFiles = async () =>
+    (
+      await page.request.get(
+        `/__harness__/manual-file-state?file=${encodeURIComponent(sourcePath)}`,
+      )
+    ).json();
+  await publishRunOnceDefinition(page, { sourceScope: scope });
+  const taskId = await runOnceFromList(page);
+  const workerPath = `/__harness__/run-automation-run-once-worker?discoveryId=${taskId}`;
+  const statePath = `/__harness__/automation-run-once-state?discoveryId=${taskId}`;
+  const readState = async () =>
+    (await page.request.get(statePath)).json() as Promise<{
+      status: string;
+      items: { itemId: string; path: string; status: string }[];
+    }>;
+  await page.getByRole("link", { name: "任务中心", exact: true }).click();
+  const worker = page.request.post(`${workerPath}&observeProgress=1`);
+  const detail = page.getByRole("dialog", { name: "运行详情" });
+  let itemId: string;
+  const posts: string[] = [];
+  page.on("request", (request) => {
+    const path = new URL(request.url()).pathname;
+    if (
+      request.method() === "POST" &&
+      /\/(recovery\/(decision|continue)|execute)$/.test(path)
+    ) {
+      posts.push(path);
+    }
+  });
+  const expandItem = () =>
+    detail
+      .locator(".mf-run-item-row")
+      .filter({ hasText: filename })
+      .getByRole("button", { name: "查看证据" });
+  try {
+    await expect
+      .poll(async () => await readState())
+      .toMatchObject({
+        status: "running",
+        items: expect.arrayContaining([
+          expect.objectContaining({
+            path: sourcePath,
+            status: "waiting_metadata",
+          }),
+          expect.objectContaining({ status: "success" }),
+          expect.objectContaining({ status: "processing" }),
+        ]),
+      });
+    const item = (await readState()).items.find(
+      (value) => value.path === sourcePath,
+    );
+    itemId = item!.itemId;
+    await page.locator(`#mf-task-center-run-${taskId}`).click();
+    await expandItem().click();
+    const recovery = detail.getByRole("region", { name: "条目审核与恢复" });
+    const candidate = recovery.getByRole("radio", { name: /351694/ });
+    await candidate.check();
+    const recoveryPath = `/api/tasks/${taskId}/items/${itemId}/recovery`;
+    const save = page.waitForResponse((response) =>
+      response.url().endsWith(`${recoveryPath}/decision`),
+    );
+    const analysis = page.waitForResponse((response) =>
+      response.url().endsWith(`${recoveryPath}/continue`),
+    );
+    await recovery
+      .getByRole("button", { name: "保存并重新分析", exact: true })
+      .click();
+    expect((await save).status()).toBe(200);
+    const refused = await analysis;
+    expect(refused.status()).toBe(409);
+    await expect(
+      recovery.getByText("元数据已保存", { exact: true }),
+    ).toBeVisible();
+    await expect(
+      recovery.getByText("等待原批次重新分析", { exact: true }),
+    ).toBeVisible();
+    await expect(candidate).toHaveCount(0);
+    await expect(
+      recovery.getByRole("button", { name: /保存并重新分析|^重新分析$/ }),
+    ).toHaveCount(0);
+    expect(posts).toEqual([
+      `${recoveryPath}/decision`,
+      `${recoveryPath}/continue`,
+    ]);
+    expect(await readFiles()).toEqual({
+      sourceExists: true,
+      destinationTargets: [],
+    });
+    await page.screenshot({
+      path: testInfo.outputPath("waiting-desktop.png"),
+      animations: "disabled",
+    });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(
+      recovery.getByText("等待原批次重新分析", { exact: true }),
+    ).toBeVisible();
+    await page.screenshot({
+      path: testInfo.outputPath("waiting-narrow.png"),
+      animations: "disabled",
+    });
+  } finally {
+    await page.request.post(
+      `/__harness__/release-automation-progress?taskId=${taskId}`,
+    );
+    await worker;
+  }
+  expect((await page.request.post(workerPath)).ok()).toBe(true);
+  const summary = detail.getByRole("region", { name: "新计划摘要" });
+  await expect(summary).toBeVisible();
+  await expect(summary.getByText(/西游记之大圣归来/).first()).toBeVisible();
+  await expect(detail.getByText("恢复未完成", { exact: true })).toHaveCount(0);
+  await expect(
+    detail.locator(".mf-run-item-row").filter({ hasText: filename }),
+  ).toContainText("待确认");
+  expect((await readState()).items).toEqual(
+    expect.arrayContaining([
+      { itemId, path: sourcePath, status: "waiting_confirm" },
+      ...files.slice(1).map((file) =>
+        expect.objectContaining({
+          path: `${scope}/${file}`,
+          status: "success",
+        }),
+      ),
+    ]),
+  );
+  expect(await readFiles()).toEqual({
+    sourceExists: true,
+    destinationTargets: [],
+  });
+  expect(posts).toHaveLength(2);
+  const confirm = summary.getByRole("button", { name: /确认.*整理/ });
+  await expect(confirm).toBeEnabled();
+  await page.screenshot({
+    path: testInfo.outputPath("confirmation-narrow.png"),
+    animations: "disabled",
+  });
+  const confirmation = page.waitForResponse(
+    (response) =>
+      response.request().method() === "POST" &&
+      response.url().endsWith("/execute"),
+  );
+  await confirm.click();
+  expect((await confirmation).status()).toBe(202);
+  expect(await readFiles()).toEqual({
+    sourceExists: true,
+    destinationTargets: [],
+  });
+  expect((await page.request.post(workerPath)).ok()).toBe(true);
+  await expect.poll(readFiles).toEqual({
+    sourceExists: false,
+    destinationTargets: [expect.stringContaining("tmdbid-351694")],
+  });
+  expect(posts).toHaveLength(3);
+});
+
 test("a disabled published definition runs once from the list without a file picker", async ({
   page,
 }, testInfo) => {

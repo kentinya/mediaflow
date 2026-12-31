@@ -41,6 +41,7 @@ export interface TaskItemRecoveryAnalysisState {
   /** The exact checkpoint version this observation belongs to. */
   readonly checkpointVersion: string;
   readonly code: string | null;
+  readonly detail?: string;
 }
 
 /** The exact confirmation this page submitted, kept for unknown-outcome reads. */

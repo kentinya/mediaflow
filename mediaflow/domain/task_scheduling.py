@@ -164,6 +164,10 @@ class TaskControlRejected(TaskSchedulingError):
     """A control/requeue request is not valid for the Task's durable state."""
 
 
+class TaskMachineWorkRemaining(TaskControlRejected):
+    """The release transaction found an item that still needs machine work."""
+
+
 class TaskSourceOwnedError(TaskSchedulingError):
     """One concrete source still belongs to another unfinished organizing work.
 

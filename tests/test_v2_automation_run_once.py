@@ -3235,6 +3235,7 @@ class RunOnceApiTests(unittest.TestCase):
                     "readable": True,
                     "queue_state": "waiting_human",
                     "machine_stage": None,
+                    "item_state": None,
                 },
                 detail["native_analysis"],
             )
@@ -3252,6 +3253,7 @@ class RunOnceApiTests(unittest.TestCase):
             self.assertEqual(200, status, decided)
             self.assertEqual("waiting_human", decided["native_analysis"]["queue_state"])
             self.assertIsNone(decided["native_analysis"]["machine_stage"])
+            self.assertEqual("retry_available", decided["native_analysis"]["item_state"])
 
             status, continued = self.request(
                 value,
@@ -3275,6 +3277,7 @@ class RunOnceApiTests(unittest.TestCase):
             self.assertEqual(200, status, queued_detail)
             self.assertEqual("queued", queued_detail["native_analysis"]["queue_state"])
             self.assertEqual("analysis", queued_detail["native_analysis"]["machine_stage"])
+            self.assertEqual("waiting_for_batch", queued_detail["native_analysis"]["item_state"])
 
             # A duplicate continue while the analysis is queued is a bounded
             # refusal that changes nothing.
@@ -3287,7 +3290,26 @@ class RunOnceApiTests(unittest.TestCase):
             self.assertEqual(409, status, repeat)
             self.assertEqual(1, value.repository.count_scheduled_capacity_use())
 
-            result = self.execute(value)
+            from mediaflow.application.automatic_task_continuation import (
+                AutomaticTaskContinuationService,
+            )
+
+            analyze = AutomaticTaskContinuationService._analyze_item
+
+            def read_started_analysis(service, task, started, *, actor):
+                status, detail = self.request(
+                    value, "GET", f"/api/tasks/{task_id}/items/{started.item_id}/recovery"
+                )
+                self.assertEqual(200, status, detail)
+                self.assertEqual("analyzing", detail["native_analysis"]["item_state"])
+                self.assertEqual("processing", detail["checkpoint"]["status"])
+                self.assertNotIn("retry", detail["checkpoint"]["permitted_action_ids"])
+                return analyze(service, task, started, actor=actor)
+
+            with patch.object(
+                AutomaticTaskContinuationService, "_analyze_item", read_started_analysis
+            ):
+                result = self.execute(value)
             self.assertIsNotNone(result)
             (item,) = value.repository.list_items(task_id)
             self.assertEqual("waiting_confirm", item.status.value, item)

@@ -108,6 +108,7 @@ describe("Task item recovery contract", () => {
         readable: true,
         queue_state: "queued",
         machine_stage: "analysis",
+        item_state: "waiting_for_batch",
       },
       manualRecoveryAvailable: false,
       recoveryKind: "business_problem",
@@ -117,6 +118,7 @@ describe("Task item recovery contract", () => {
       readable: true,
       queueState: "queued",
       machineStage: "analysis",
+      itemState: "waiting_for_batch",
     });
 
     // A legacy response without the projection stays explicitly absent; the

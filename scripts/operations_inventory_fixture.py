@@ -1671,6 +1671,23 @@ def build_managed_state(
                         genres=("Animation",),
                         countries=("JP",),
                     ),
+                    *(
+                        MediaCandidate(
+                            "tmdb",
+                            provider_id,
+                            MediaType.MOVIE,
+                            title,
+                            year=2015,
+                            genres=("Animation",),
+                            countries=("JP",),
+                        )
+                        for provider_id, title in (
+                            ("351694", "西游记之大圣归来"),
+                            ("351695", "西游记之大圣归来"),
+                            ("351696", "银河续作测试"),
+                            ("351697", "风暴续作测试"),
+                        )
+                    ),
                     # The authority-refusal fixture's own remaining sources, so
                     # its exact Preview really produces an actionable plan.
                     MediaCandidate(

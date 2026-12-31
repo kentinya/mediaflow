@@ -74,6 +74,7 @@ from mediaflow.domain.task_scheduling import (
     TaskControlRejected,
     TaskItemPublication,
     TaskMachineStage,
+    TaskMachineWorkRemaining,
     TaskQueueFull,
     TaskQueueState,
     TaskResultConflict,
@@ -2266,7 +2267,7 @@ class SQLiteTaskQueueRepository:
 
         remaining = self._machine_items_count_locked(task_id, items, queue_state)
         if remaining:
-            raise TaskControlRejected(
+            raise TaskMachineWorkRemaining(
                 "this Task still has queued or processing machine work in "
                 f"{remaining} item(s); its slot is kept until every item is human-waiting, "
                 "safely paused or settled"

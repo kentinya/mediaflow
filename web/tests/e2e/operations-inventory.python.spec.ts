@@ -276,7 +276,12 @@ async function chooseNativeRecoveryDecision(
       outcome === "capacity_full" ? 409 : 202,
     );
   } else {
-    await expect(recovery.getByText(/请求响应未送达/).first()).toBeVisible();
+    await expect(
+      recovery.getByRole("heading", { name: "分析结果待核对" }),
+    ).toBeVisible();
+    await expect(
+      recovery.getByRole("button", { name: /保存并重新分析|^重新分析$/ }),
+    ).toHaveCount(0);
     const reread = recovery.getByRole("button", {
       name: "重新读取条目",
       exact: true,
@@ -796,7 +801,8 @@ async function runNativeRecoveryJourney(
     await expect(recovery.getByText(/共享队列已满/)).toBeVisible();
     await page.setViewportSize({ width: 390, height: 844 });
     const retry = recovery.getByRole("button", {
-      name: "保存并重新分析",
+      name: "重新分析",
+      exact: true,
     });
     await expect(retry).toBeEnabled();
     await retry.scrollIntoViewIfNeeded();
@@ -812,15 +818,18 @@ async function runNativeRecoveryJourney(
     expect((await admitted).status()).toBe(202);
     // The accepted same-Task analysis now owns the saved action position; the
     // old retry-shaped checkpoint must not expose a second analysis button.
-    await expect(recovery.getByText("正在重新分析")).toBeVisible();
     await expect(
-      recovery.getByRole("button", { name: "保存并重新分析" }),
+      recovery.getByText("正在重新分析", { exact: true }),
+    ).toBeVisible();
+    await expect(
+      recovery.getByRole("button", { name: /保存并重新分析|^重新分析$/ }),
     ).toHaveCount(0);
     await expect(recovery.getByText("继续此条目的安全分析")).toHaveCount(0);
     await page.setViewportSize({ width: 1280, height: 720 });
   }
-  const analyzing = recovery.getByText("正在重新分析", { exact: true });
+  const analyzing = recovery.locator(".mf-recovery-progress");
   await expect(analyzing).toBeVisible();
+  await expect(analyzing).toContainText("正在重新分析");
   await expect(analyzing).toHaveCSS("animation-name", "mf-organize-arrival");
   await expect(recovery.getByText(/恢复操作状态|选择已保存/)).toHaveCount(0);
   await expectSingleFileRecoveryFlow(page);

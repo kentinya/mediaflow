@@ -649,6 +649,7 @@ function recognitionRecoveryDocument(overrides: Record<string, unknown> = {}) {
       readable: true,
       queue_state: "waiting_human",
       machine_stage: null,
+      item_state: "retry_available",
     },
     manualRecoveryAvailable: false,
     recoveryKind: "business_problem",
@@ -4038,7 +4039,9 @@ describe("selected-run detail tabs", () => {
       }),
     );
     expect(
-      await within(backToItem).findByRole("button", { name: "保存并重新分析" }),
+      await within(backToItem).findByRole("button", {
+        name: /^重新分析$/,
+      }),
     ).toBeEnabled();
     expect(
       within(backToItem).queryByText(/已重新读取此 TaskItem 的持久状态/),

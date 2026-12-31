@@ -408,8 +408,11 @@ which do not support cooperative cancellation.
 
 Four-type Task recovery composes decision, analysis, exact summary and explicit continuation within
 the existing Task lineage. It retains each original item, pin, attempt and result. A successful
-sibling is never repeated. Unknown effects require evidence and investigation, not replay. Details
-of the current Files journey live in [Product Experience](product-experience.md#manual-organize).
+sibling is never repeated. Unknown effects require evidence and investigation, not replay.
+Automatic batch continuation is read from the exact saved item and its original scheduling row:
+a pending saved decision in an active automatic pass keeps a next analysis pass owed; a started
+item publishes its own analysis stage. A refused or lost POST does not establish either fact.
+The current Files journey is in [Product Experience](product-experience.md#manual-organize).
 The standalone Preview product is retired. Shared organizing analysis, fixed plans and zero-mutation
 checks remain; internal `manual_previews` names do not identify a separate product or execution
 queue (`V2-OPS-013`).

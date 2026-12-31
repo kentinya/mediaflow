@@ -14,14 +14,17 @@ import unittest
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from unittest.mock import patch
 
 from mediaflow.application.automation import IntervalScheduler
 from mediaflow.application.manual_task_engine import ManualTaskEngineWorker
+from mediaflow.application.recognition_review import RecognitionReviewService
 from mediaflow.domain.automation import (
     AutomationTaskDefinition,
     AutomationTaskRunMode,
     SchedulerConfigurationSnapshot,
 )
+from mediaflow.domain.recognition import RecognitionResult, RecognitionStatus, RecognitionType
 from mediaflow.domain.task_persistence import PersistentTaskStatus, TaskItemStatus
 from mediaflow.domain.task_scheduling import TaskQueueState, TaskTrigger
 from mediaflow.infrastructure.sqlite_runtime import SCHEMA_VERSION, SQLiteTaskRepository
@@ -275,6 +278,45 @@ class AutomaticEngineTests(unittest.TestCase):
         self.assertIs(state.queue_state, TaskQueueState.WAITING_HUMAN)
         self.assertFalse(state.holds_capacity)
         self.assertEqual(self.repository.count_scheduled_capacity_use(), 0)
+
+    def test_decision_saved_at_automatic_release_keeps_the_next_analysis_pass(self) -> None:
+        from mediaflow.application.task_scheduling import TaskSchedulingService
+        from mediaflow.domain.task_scheduling import TaskMachineStage
+
+        scheduling = TaskSchedulingService(self.repository, capacity=5)
+        admission = self._admit(scheduling, trigger=TaskTrigger.RUN_ONCE)
+        reviews = RecognitionReviewService(self.repository, (RecognitionType("A", "Movie"),))
+
+        def runner(task, claim, clock=None, heartbeat=None):
+            item = scheduling.begin_item(
+                claim,
+                storage_id="local",
+                resource_library_id="library",
+                source_path="incoming/A.mkv",
+                source_display="incoming/A.mkv",
+                source_storage_path="incoming/A.mkv",
+                now=NOW,
+            )
+            reviews.create(item, RecognitionResult(status=RecognitionStatus.UNRECOGNIZED))
+
+        def resolve_before_release(claim, **kwargs):
+            (item,) = self.repository.list_items(claim.task_id)
+            review = self.repository.get_recognition_review_for_item(item.item_id)
+            reviews.resolve(review.review_id, "A", actor="operator")
+            return release(claim, **kwargs)
+
+        release = scheduling.defer_to_human
+        worker = self._worker(scheduling, runner)
+        with patch.object(scheduling, "defer_to_human", resolve_before_release):
+            worker.run_next()
+
+        state = self.repository.get_task_scheduling(admission.task.task_id)
+        self.assertIs(state.queue_state, TaskQueueState.QUEUED)
+        self.assertIs(state.machine_stage, TaskMachineStage.ANALYSIS)
+        self.assertEqual(1, self.repository.count_scheduled_capacity_use())
+        (item,) = self.repository.list_items(admission.task.task_id)
+        self.assertEqual("recognition_resolved", item.stage)
+        self.assertEqual((), self.repository.list_results(admission.task.task_id))
 
 
 class KernelTaskCoordinatorTests(unittest.TestCase):

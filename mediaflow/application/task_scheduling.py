@@ -644,6 +644,7 @@ class TaskSchedulingService:
         enforce_source_ownership: bool = False,
         exclude_failed_history: bool = False,
         defer_processing: bool = False,
+        processing_stage: str = "pipeline",
         now: datetime | None = None,
     ) -> PersistentTaskItem:
         """Start one concrete source of this claimed Task.
@@ -699,7 +700,7 @@ class TaskSchedulingService:
             source_path,
             source_display,
             TaskItemStatus.PENDING if defer_processing else TaskItemStatus.PROCESSING,
-            "pending" if defer_processing else "pipeline",
+            "pending" if defer_processing else processing_stage,
             (previous.attempts if previous else 0) + 1,
             previous.created_at if previous else current,
             current,

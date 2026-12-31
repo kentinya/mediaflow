@@ -134,15 +134,15 @@ export function normalizeTaskItemRecoveryKind(
 /**
  * The exact Task's read-only machine-analysis admission.
  *
- * `queueState` and `machineStage` are bounded internal scheduling facts; the
- * UI uses them only to distinguish an admitted analysis (queued/claimed at the
- * analysis stage) from an explicit refusal while the overall Task flow may
- * still read `running` during human waiting.
+ * `itemState` combines the original Task's scheduling row with this item's
+ * checkpoint. Its siblings' activity alone does not prove analysis admission.
  */
 export interface TaskItemNativeAnalysis {
   readonly readable: boolean;
   readonly queueState: string | null;
   readonly machineStage: string | null;
+  readonly itemState:
+    "waiting_for_batch" | "analyzing" | "retry_available" | null;
 }
 
 export interface TaskItemRecoveryModel {
@@ -327,10 +327,17 @@ function readNativeAnalysis(payload: unknown): TaskItemNativeAnalysis | null {
   } catch {
     return fail();
   }
+  const itemState = source["item_state"];
   return {
     readable,
     queueState: optionalText(source, "queue_state"),
     machineStage: optionalText(source, "machine_stage"),
+    itemState:
+      itemState === "waiting_for_batch" ||
+      itemState === "analyzing" ||
+      itemState === "retry_available"
+        ? itemState
+        : null,
   };
 }
 

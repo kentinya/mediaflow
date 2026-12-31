@@ -50,6 +50,7 @@ from mediaflow.domain.task_scheduling import (
     TaskControl,
     TaskControlRejected,
     TaskMachineStage,
+    TaskMachineWorkRemaining,
 )
 
 DEFAULT_LEASE_SECONDS = 300.0
@@ -936,6 +937,11 @@ class ManualTaskEngineWorker:
                     initial_execution_stage="waiting_human",
                     close_recorded_unknown_boundary=True,
                 )
+            except TaskMachineWorkRemaining:
+                # A decision saved after the item read still owns its next
+                # pass. The release transaction kept the slot for this work.
+                refreshed = self._with_counts(updated)
+                return self._yield_until(claim, refreshed, now, TaskMachineStage.ANALYSIS)
             except TaskControlRejected:
                 if self._refusal_keeps_claim(claim):
                     return self._task(claim.task_id)

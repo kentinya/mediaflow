@@ -42,25 +42,14 @@ from mediaflow.domain.manual_recovery import (
     ManualRecoveryPreparationStatus,
 )
 from mediaflow.domain.task_persistence import (
+    RECOVERY_ANALYSIS_STAGE,
+    SAVED_RECOVERY_DECISION_STAGES,
     PersistentResultRecord,
     PersistentTask,
     PersistentTaskItem,
     TaskItemStatus,
 )
 from mediaflow.domain.task_scheduling import ScheduledTaskClaim
-
-#: The item stages a saved four-type decision produces.  Only these items are
-#: continuable: the decision is the last word of the item and its required
-#: analysis/summary/confirmation steps are still owed on this same Task.
-_DECIDED_ITEM_STAGES = frozenset(
-    {
-        "recognition_resolved",
-        "metadata_resolved",
-        "metadata_correction_resolved",
-        "classification_resolved",
-        "conflict_resolved",
-    }
-)
 
 _MAX_REASON = 200
 
@@ -88,7 +77,8 @@ class AutomaticTaskContinuationService:
         values = []
         for item in self._repository.list_items(task_id):
             if (
-                item.status is TaskItemStatus.PENDING and item.stage in _DECIDED_ITEM_STAGES
+                item.status is TaskItemStatus.PENDING
+                and item.stage in SAVED_RECOVERY_DECISION_STAGES
             ) or self._has_incomplete_unconfirmed_summary(item):
                 values.append(item)
         return tuple(values)
@@ -186,6 +176,7 @@ class AutomaticTaskContinuationService:
             source_fingerprint_state=item.source_fingerprint_state,
             source_observed_at=item.source_observed_at,
             source_storage_path=item.source_storage_path,
+            processing_stage=RECOVERY_ANALYSIS_STAGE,
             now=now,
         )
         try:

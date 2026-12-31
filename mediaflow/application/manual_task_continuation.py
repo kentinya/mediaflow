@@ -19,14 +19,22 @@ authority or crosses the OrganizerExecutor boundary.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import UTC, datetime
 
 from mediaflow.domain.media_discovery import DiscoveryError
-from mediaflow.domain.processing_checkpoint import EffectCertainty
+from mediaflow.domain.processing_checkpoint import EffectCertainty, ProcessingCheckpoint
+from mediaflow.domain.task_persistence import (
+    RECOVERY_ANALYSIS_STAGE,
+    SAVED_RECOVERY_DECISION_STAGES,
+    TaskItemStatus,
+)
 from mediaflow.domain.task_scheduling import (
+    TaskControl,
     TaskControlRejected,
     TaskMachineStage,
     TaskQueueFull,
     TaskQueueState,
+    TaskSchedulingState,
     TaskTrigger,
 )
 
@@ -45,6 +53,56 @@ _UNCERTAIN_EFFECTS = frozenset({EffectCertainty.ATTEMPTED_UNVERIFIED, EffectCert
 #: the same kernel.  Any other manual Task without a proved organizing origin
 #: keeps the bounded refusal instead of being granted a continuation.
 _MANUAL_ORGANIZE_ORIGINS = frozenset({"remote-organize"})
+
+
+def _supports_kernel_analysis(repository, task_id: str, trigger: TaskTrigger) -> bool:
+    if trigger in {TaskTrigger.SCHEDULE, TaskTrigger.RUN_ONCE}:
+        return True
+    if trigger is not TaskTrigger.MANUAL:
+        return False
+    reader = getattr(repository, "get_run_display_context", None)
+    display = reader(task_id) if callable(reader) else None
+    return getattr(display, "origin_kind", None) in _MANUAL_ORGANIZE_ORIGINS
+
+
+def kernel_item_analysis_state(
+    repository, checkpoint: ProcessingCheckpoint, state: TaskSchedulingState
+) -> str | None:
+    """Project this item's continuation, not merely the parent Task's activity."""
+
+    if (
+        not _supports_kernel_analysis(repository, checkpoint.task_id, state.admission_trigger)
+        or state.control_request is TaskControl.CANCEL
+    ):
+        return None
+    if state.mutation_in_flight and (
+        state.mutation_item_id == checkpoint.item_id
+        or state.claim_expires_at is None
+        or state.claim_expires_at <= datetime.now(UTC)
+    ):
+        return None
+    if state.queue_state is TaskQueueState.CLAIMED and (
+        checkpoint.status == TaskItemStatus.PROCESSING.value
+        and checkpoint.raw_stage == RECOVERY_ANALYSIS_STAGE
+    ):
+        return "analyzing"
+    if (
+        checkpoint.status != TaskItemStatus.PENDING.value
+        or checkpoint.raw_stage not in SAVED_RECOVERY_DECISION_STAGES
+        or not set(checkpoint.permitted_action_ids) & _CONTINUABLE_ACTIONS
+    ):
+        return None
+    # The automatic Worker keeps the slot while a saved decision is pending;
+    # the next analysis pass selects these exact stages, not other siblings.
+    if state.queue_state.holds_capacity and state.machine_stage in {
+        TaskMachineStage.DISCOVERY,
+        TaskMachineStage.STABILITY_WAIT,
+        TaskMachineStage.ANALYSIS,
+    }:
+        return "waiting_for_batch"
+    if state.queue_state is TaskQueueState.WAITING_HUMAN and not state.mutation_in_flight:
+        return "retry_available"
+    return None
 
 
 class ManualTaskContinuationError(ValueError):
@@ -290,19 +348,7 @@ class ManualTaskContinuationService:
                 code="no_linked_preparation",
                 next_action="open the organizing work this Task was admitted from",
             )
-        if state.admission_trigger is TaskTrigger.MANUAL:
-            # A Files manual Task never reaches this method (its linked discovery
-            # took the other branch).  A direct CLI / remote-ticket organize
-            # admission owns no discovery, so its proved durable origin selects
-            # the same kernel continuation; any other manual Task without one
-            # is refused instead of being granted a continuation.
-            if self._organize_origin(task_id) not in _MANUAL_ORGANIZE_ORIGINS:
-                raise ManualTaskContinuationError(
-                    "this Task has no linked Files preparation to re-analyze",
-                    code="no_linked_preparation",
-                    next_action="open the organizing work this Task was admitted from",
-                )
-        elif state.admission_trigger not in {TaskTrigger.SCHEDULE, TaskTrigger.RUN_ONCE}:
+        if not _supports_kernel_analysis(self._repository, task_id, state.admission_trigger):
             raise ManualTaskContinuationError(
                 "this Task has no linked Files preparation to re-analyze",
                 code="no_linked_preparation",
@@ -422,27 +468,6 @@ class ManualTaskContinuationService:
         if discovery is None or discovery.organize_task_id != task_id:
             return None
         return discovery
-
-    def _organize_origin(self, task_id: str) -> str | None:
-        """The durable origin kind a Task was admitted with, when recorded.
-
-        The ``operations_run_display`` row is written in the same admission
-        transaction as the Task, so its ``origin_kind`` is admitted evidence,
-        never a name/time guess.  An unreadable or missing row answers ``None``
-        and the caller refuses fail-closed.
-        """
-
-        reader = getattr(self._repository, "get_run_display_context", None)
-        if not callable(reader):
-            return None
-        try:
-            display = reader(task_id)
-        except Exception:  # noqa: BLE001 - an unreadable row refuses the continuation
-            return None
-        if display is None:
-            return None
-        origin = getattr(display, "origin_kind", None)
-        return origin if isinstance(origin, str) else None
 
 
 __all__ = [

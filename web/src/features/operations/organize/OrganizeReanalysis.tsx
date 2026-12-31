@@ -17,23 +17,29 @@ const COPY = {
     title: "正在重新分析",
     body: "决定已保存，原任务正在生成新方案。分析期间没有文件变更。",
   },
+  batch_waiting: {
+    title: "等待原批次重新分析",
+    body: "原批次会接续此条目，生成方案后可确认整理。",
+  },
   refused: {
     title: "决定已保存，分析暂未受理",
-    body: "再次使用同一按钮只补做分析，原决定继续保留。",
+    body: "重新分析会沿用已保存的决定。",
   },
   unknown: {
-    title: "分析请求结果未知",
+    title: "分析结果待核对",
     body: "决定已保存。先重读同一条目，确认这次分析是否已被受理。",
   },
 } as const;
 
 export function OrganizeReanalysis({
   phase,
+  savedTitle,
   savedChoice,
   detail,
   actions,
 }: {
   readonly phase: keyof typeof COPY;
+  readonly savedTitle?: string;
   readonly savedChoice?: string | null;
   readonly detail?: string | null;
   readonly actions?: ReactNode;
@@ -45,6 +51,7 @@ export function OrganizeReanalysis({
       aria-label="已保存决定的分析状态"
       className="mf-organize-reanalysis"
     >
+      {savedTitle && <p role="status">{savedTitle}</p>}
       <div
         className={`mf-organize-reanalysis-hero${warning ? " mf-organize-reanalysis-warning" : ""}`}
         role="status"

@@ -24,6 +24,7 @@ from mediaflow.domain.processing_checkpoint import (
     RetrySafety,
 )
 from mediaflow.domain.task_persistence import (
+    RECOVERY_ANALYSIS_STAGE,
     SETTLED_TASK_FLOW_STATUSES,
     TECHNICAL_STOP_STAGE,
     TaskItemStatus,
@@ -31,6 +32,7 @@ from mediaflow.domain.task_persistence import (
 )
 
 _RAW_STAGE_MAP: dict[str, CheckpointStage] = {
+    RECOVERY_ANALYSIS_STAGE: CheckpointStage.PLANNING,
     "pipeline": CheckpointStage.SCANNING,
     "scanned": CheckpointStage.SCANNING,
     "lock": CheckpointStage.STORAGE,

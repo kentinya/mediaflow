@@ -2326,7 +2326,7 @@ describe("ManualOrganizeDialog", () => {
     await waitFor(() =>
       expect(backend.calls.recoveryContinuePosts).toHaveLength(1),
     );
-    expect(await screen.findByText(/服务响应无法确认操作结果/)).toBeVisible();
+    expect(await screen.findByText(/未能确认本次分析结果/)).toBeVisible();
     expect(backend.calls.executePosts).toHaveLength(0);
   }, 30_000);
 

@@ -281,16 +281,16 @@ export function useTaskItemRecoveryDecision(
         return;
       }
       const updated = result.model;
-      if (label !== "") {
-        updateRecoverySession({
-          decisionReceipt: {
-            checkpointVersion: updated.checkpoint.checkpointVersion,
-            kind,
-            label,
-          },
-        });
-      }
-      queryClient.setQueryData([taskItemRecoveryQueryKey, taskId, itemId], {
+      updateRecoverySession({
+        decisionReceipt: {
+          checkpointVersion: updated.checkpoint.checkpointVersion,
+          kind,
+          label,
+        },
+      });
+      const queryKey = [taskItemRecoveryQueryKey, taskId, itemId];
+      await queryClient.cancelQueries({ queryKey, exact: true });
+      queryClient.setQueryData(queryKey, {
         ok: true as const,
         model: updated,
       });

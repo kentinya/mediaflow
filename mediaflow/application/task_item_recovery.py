@@ -11,6 +11,7 @@ from pathlib import PurePosixPath
 
 from mediaflow.application.classification_review import ClassificationReviewService
 from mediaflow.application.conflict_resolution import ConfirmationService
+from mediaflow.application.manual_task_continuation import kernel_item_analysis_state
 from mediaflow.application.metadata_correction import MetadataCorrectionService
 from mediaflow.application.metadata_review import MetadataReviewService
 from mediaflow.application.processing_checkpoint import ProcessingCheckpointService
@@ -19,6 +20,7 @@ from mediaflow.domain.metadata import MediaQueryType, MediaType
 from mediaflow.domain.metadata_correction import metadata_correction_outcome_parts
 from mediaflow.domain.organizer import ConflictStrategy
 from mediaflow.domain.parser import ParseResult
+from mediaflow.domain.processing_checkpoint import ProcessingCheckpoint
 
 
 class TaskItemRecoveryError(ValueError):
@@ -99,19 +101,15 @@ class TaskItemRecoveryService:
         decision: dict[str, object] | None = None
         if blocker is not None:
             decision = self._linked_decision(task_id, item_id, blocker.kind, blocker.blocker_id)
+        analysis = self._native_analysis(checkpoint)
         return {
             "task_id": task_id,
             "item_id": item_id,
             "checkpoint": checkpoint_document,
             "decision": decision,
-            # The durable scheduling row is the only proof that an accepted
-            # same-Task analysis really owns machine work.  A whole-Task flow
-            # status also reads ``running`` while the operator is merely
-            # waiting, so it cannot distinguish an admitted analysis from an
-            # explicit queue refusal.  This bounded read-only projection names
-            # that exact Task's queue state and machine stage; it grants no
-            # authority and performs no scheduling transition.
-            "native_analysis": self._native_analysis(task_id, item_id),
+            # Whole-Task running and queued siblings don't prove that this
+            # item owns analysis. Combine scheduling with its checkpoint.
+            "native_analysis": analysis,
             # Whether this exact item is currently one of the four Task Center
             # business problems, and whether an exact persisted recovery lineage
             # already owns it.  Task Center RO-4 publishes technical history
@@ -129,9 +127,10 @@ class TaskItemRecoveryService:
             ),
         }
 
-    def _native_analysis(self, task_id: str, item_id: str) -> dict[str, object]:
-        """The exact Task's read-only machine-analysis admission projection."""
+    def _native_analysis(self, checkpoint: ProcessingCheckpoint) -> dict[str, object]:
+        """The same Task's queue and its exact item's read-only analysis state."""
 
+        task_id, item_id = checkpoint.task_id, checkpoint.item_id
         reader = getattr(self._repository, "get_task_scheduling", None)
         if not callable(reader):
             return {
@@ -152,6 +151,8 @@ class TaskItemRecoveryService:
                 "queue_state": "not_admitted",
                 "machine_stage": None,
             }
+        finder = getattr(self._repository, "get_media_discovery_for_task", None)
+        linked_discovery = finder(task_id) if callable(finder) else None
         return {
             "task_id": task_id,
             "item_id": item_id,
@@ -159,6 +160,11 @@ class TaskItemRecoveryService:
             "queue_state": state.queue_state.value,
             "machine_stage": (
                 state.machine_stage.value if state.machine_stage is not None else None
+            ),
+            "item_state": (
+                None
+                if linked_discovery is not None
+                else kernel_item_analysis_state(self._repository, checkpoint, state)
             ),
         }
 
