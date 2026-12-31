@@ -297,6 +297,7 @@ class RunOnceApiTests(unittest.TestCase):
         source_scope=None,
         storage_path: str = "",
         maximum_files_per_run: int = 100,
+        configuration_database: Path | None = None,
     ):
         document = self.document(
             definitions=definitions,
@@ -309,7 +310,9 @@ class RunOnceApiTests(unittest.TestCase):
         target = _RecordingStorage(LocalStorage("target", self.target_root))
         storages = {"source": source, "target": target}
         with (
-            SQLiteConfigurationRepository(self.root / "configuration.sqlite3") as configuration,
+            SQLiteConfigurationRepository(
+                configuration_database or self.root / "configuration.sqlite3"
+            ) as configuration,
             SQLiteTaskRepository(str(self.root / "runtime.sqlite3")) as repository,
         ):
             self.accounts = AccountSessions(repository)
@@ -686,6 +689,151 @@ class RunOnceApiTests(unittest.TestCase):
         if task is None:
             return None
         return _task_run_view(task, captured)
+
+    def test_resident_run_once_matches_movie_titles_without_weakening_review(self):
+        from mediaflow.infrastructure.tmdb import HttpxTransport
+        from tests.resident_entry_fixtures import run_resident_step
+        from tests.test_metadata import FakeResponse
+
+        seven = "七侠五义_4K265.mp4"
+        studio = "一乐也  邵氏  4K  国粤双语.mkv"
+        addams = (
+            "[亚当斯一家2][意大利版原盘 DIY国粤双语 简繁 双语字幕].The.Addams.Family.2.2021.iso"
+        )
+        peace = "和平饭店 [UHD原盘DIY国粤音轨DTS-HD5.1对应国配字幕]Peace Hotel 1995.iso"
+        tycoon = "吉星拱照.The.Fun, the.Luck, and.the.Tycoon.1990.iso"
+        tied = "One.Last.Shot.2026.mkv"
+        double_feature = "胡越的故事+投奔怒海 2in1.mkv"
+        for filename in (seven, studio, addams, peace, tycoon, tied, double_feature):
+            self.media(filename)
+
+        def accept_iso(document):
+            document["resourceLibraries"][0]["extensions"].append("iso")
+            document["recognitionConfigurations"][0]["matches"][0]["condition"]["value"].append(
+                "iso"
+            )
+
+        self.change_document = accept_iso
+        works = {
+            11: ("七侠五义", 1967),
+            12: ("一乐也", 1973),
+            13: ("亚当斯一家2", 2021),
+            14: ("Peace Hotel", 1995),
+            15: ("The Fun, the Luck, and the Tycoon", 1990),
+            16: ("One Last Shot", 2026),
+            17: ("One Last Shot", 2026),
+        }
+        searches = {title: [key] for key, (title, _) in works.items()}
+        searches["One Last Shot"] = [16, 17]
+        searches["吉星拱照"] = [15]  # Both alternatives return the same TMDB ID.
+        calls = {}
+        details = []
+
+        def work(provider_id):
+            title, year = works[provider_id]
+            return {
+                "id": provider_id,
+                "title": title,
+                "original_title": title,
+                "release_date": f"{year}-01-01",
+            }
+
+        def request(method, url, *, params, **kwargs):
+            self.assertEqual("GET", method)
+            if url.endswith("/search/movie"):
+                query = params["query"]
+                calls.setdefault(query, []).append(params.get("primary_release_year"))
+                return FakeResponse(
+                    200,
+                    {"results": [work(key) for key in searches.get(query, ())], "total_pages": 1},
+                )
+            self.assertRegex(url, r"/movie/\d+$")
+            provider_id = int(url.rsplit("/", 1)[1])
+            details.append(provider_id)
+            return FakeResponse(200, work(provider_id))
+
+        database = self.root / "runtime.sqlite3"
+        bootstrap = self.root / "bootstrap.json"
+        bootstrap.write_text(json.dumps({"persistence": {"databasePath": str(database)}}))
+        with self.journey(configuration_database=database) as value:
+            status, admitted = self.admit(value)
+            self.assertEqual(202, status, admitted)
+            task_id = admitted["taskId"]
+            with patch.object(HttpxTransport, "request", side_effect=request):
+                code, output = run_resident_step("worker", bootstrap)
+            self.assertEqual(0, code, output)
+            self.assertEqual(
+                {
+                    "七侠五义": [None],
+                    "一乐也": [None],
+                    "[亚当斯一家2] The Addams Family 2": [2021, None],
+                    "亚当斯一家2": [2021],
+                    "The Addams Family 2": [2021, None],
+                    "和平饭店 Peace Hotel": [1995, None],
+                    "和平饭店": [1995, None],
+                    "Peace Hotel": [1995],
+                    "吉星拱照 The Fun, the Luck, and the Tycoon": [1990, None],
+                    "吉星拱照": [1990],
+                    "The Fun, the Luck, and the Tycoon": [1990],
+                    "One Last Shot": [2026],
+                },
+                calls,
+            )
+            self.assertCountEqual(works, details)
+            self.assertEqual("running", value.repository.get_task(task_id).status.value)
+            self.assertEqual(
+                "waiting_human", value.repository.get_task_scheduling(task_id).queue_state.value
+            )
+            items = {item.source_path: item for item in value.repository.list_items(task_id)}
+            self.assertEqual(
+                {
+                    seven: "waiting_metadata",
+                    studio: "waiting_metadata",
+                    addams: "success",
+                    peace: "success",
+                    tycoon: "success",
+                    tied: "waiting_metadata",
+                    double_feature: "waiting_metadata_correction",
+                },
+                {name: item.status.value for name, item in items.items()},
+            )
+            results = value.repository.list_results(task_id)
+            self.assertEqual(
+                {addams: "13", peace: "14", tycoon: "15"},
+                {
+                    result.source_path: result.provider_id
+                    for result in results
+                    if result.primary_completed
+                },
+            )
+            self.assertCountEqual(
+                [seven, studio, tied, double_feature],
+                [path.name for path in self.source_root.iterdir()],
+            )
+            self.assertEqual(3, sum(path.is_file() for path in self.target_root.rglob("*")))
+
+            for filename, outcome, scores in (
+                (seven, "need_confirm", [80]),
+                (studio, "need_confirm", [80]),
+                (tied, "ambiguous", [100, 100]),
+                (double_feature, "not_found", []),
+            ):
+                with self.subTest(filename=filename):
+                    item = items[filename]
+                    status, recovery = self.request(
+                        value, "GET", f"/api/tasks/{task_id}/items/{item.item_id}/recovery"
+                    )
+                    self.assertEqual(200, status, recovery)
+                    self.assertEqual("none", recovery["checkpoint"]["effects"]["certainty"])
+                    decision = recovery["decision"]
+                    self.assertEqual(outcome, decision["outcome"])
+                    self.assertEqual(
+                        scores,
+                        [candidate["total_score"] for candidate in decision.get("candidates", ())],
+                    )
+                    if filename == double_feature:
+                        self.assertEqual("胡越的故事+投奔怒海 2in1", decision["query"])
+                        self.assertIn("两部作品", decision["reason"])
 
     def test_move_result_write_failure_keeps_the_effect_across_worker_restart(self):
         source = self.media("Movies/One.2001.mkv")

@@ -237,6 +237,75 @@ class MediaParserTests(unittest.TestCase):
             (result.title_candidate, result.resolution_tag, result.release_group),
         )
 
+    def test_movie_release_labels_and_title_boundaries(self) -> None:
+        cases = (
+            ("七侠五义_4K265.mp4", "七侠五义", None, "2160p", "H265", None, None),
+            ("一乐也  邵氏  4K  国粤双语.mkv", "一乐也", None, "2160p", None, None, None),
+            ("一乐也.国粤双语.mkv", "一乐也", None, None, None, None, None),
+            (
+                "[亚当斯一家2][意大利版原盘 DIY国粤双语 简繁 双语字幕]"
+                ".The.Addams.Family.2.2021.iso",
+                "[亚当斯一家2] The Addams Family 2",
+                2021,
+                None,
+                None,
+                None,
+                None,
+            ),
+            (
+                "和平饭店 [UHD原盘DIY国粤音轨DTS-HD5.1对应国配字幕]Peace Hotel 1995.iso",
+                "和平饭店 Peace Hotel",
+                1995,
+                "2160p",
+                None,
+                "DTS-HD MA",
+                "5.1",
+            ),
+            (
+                "吉星拱照.The.Fun, the.Luck, and.the.Tycoon.1990.iso",
+                "吉星拱照 The Fun, the Luck, and the Tycoon",
+                1990,
+                None,
+                None,
+                None,
+                None,
+            ),
+            (
+                "[www.example.com].A计划2（终章）.1987.4K265.mkv",
+                "A计划2（终章）",
+                1987,
+                "2160p",
+                "H265",
+                None,
+                None,
+            ),
+            ("1917_4K265.mkv", "1917", None, "2160p", "H265", None, None),
+            (
+                "胡越的故事+投奔怒海 2in1.mkv",
+                "胡越的故事+投奔怒海 2in1",
+                None,
+                None,
+                None,
+                None,
+                None,
+            ),
+        )
+        for filename, *expected in cases:
+            with self.subTest(filename=filename):
+                result = self.parser.parse(context(filename))
+                self.assertEqual(filename, result.original_filename)
+                self.assertEqual(
+                    expected,
+                    [
+                        result.title_candidate,
+                        result.year,
+                        result.resolution_tag,
+                        result.video_codec_tag,
+                        result.audio_codec_tag,
+                        result.audio_channels_tag,
+                    ],
+                )
+
     def test_year_cut_removes_only_a_verified_title_wrapper(self) -> None:
         for filename, title in (
             ("[心灵厨房 Soul Kitchen 2009][原盘中字][21.06GB].iso", "心灵厨房 Soul Kitchen"),

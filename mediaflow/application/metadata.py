@@ -141,17 +141,22 @@ SEARCH_YEAR_NOT_PROVIDED = object()
 #: decide between automatic adoption and an operator candidate selection.
 SEASON_VERIFICATION_SCORE = 15.0
 
-_HAN_WORD = r"[\u3400-\u4dbf\u4e00-\u9fff]+"
+_HAN = r"\u3400-\u4dbf\u4e00-\u9fff"
+_HAN_WORD = rf"[0-9]*[{_HAN}][{_HAN}0-9]*"
 # Keep punctuation between Han words inside the title. Only _TITLE_SEPARATOR
 # between complete script runs can separate the two titles.
-_HAN_TITLE = rf"{_HAN_WORD}(?:[\s,，、.。!！?？;；:：…·—–“”‘’「」『』《》〈〉（）]+{_HAN_WORD})*"
-_ENGLISH_TITLE = r"[A-Za-z0-9]+(?:[ '’&-]+[A-Za-z0-9]+)*"
+_HAN_TITLE = (
+    rf"{_HAN_WORD}(?:[\s,，、.。!！?？;；:：…·—–“”‘’「」『』《》〈〉（）]+{_HAN_WORD})*"
+    r"(?: +[0-9]+)?"
+)
+_ENGLISH_TITLE = r"[A-Za-z0-9]+(?:[ ,'’&-]+[A-Za-z0-9]+)*"
 _TITLE_SEPARATOR = r"(?:\s+[-–—]\s+|\s*[:：|]\s*|\s+)"
 _BILINGUAL_TITLES = (
     re.compile(rf"\[\s*({_HAN_TITLE})\s*\]\s+(?P<english>{_ENGLISH_TITLE})"),
     re.compile(rf"({_HAN_TITLE}){_TITLE_SEPARATOR}(?P<english>{_ENGLISH_TITLE})"),
     re.compile(rf"(?P<english>{_ENGLISH_TITLE}){_TITLE_SEPARATOR}({_HAN_TITLE})"),
 )
+_DOUBLE_FEATURE_TITLE = re.compile(r"(.+?)\s*[+＋]\s*(.+?)\s+2[ -]*in[ -]*1", re.IGNORECASE)
 
 
 def _bilingual_title_parts(title: str) -> tuple[str, ...]:
@@ -444,6 +449,21 @@ class MetadataIdentificationService:
                     policy,
                     force_refresh,
                     search_year=search_year,
+                )
+            if (
+                media_type is MediaType.MOVIE
+                and not manual_search
+                and _DOUBLE_FEATURE_TITLE.fullmatch(parsed.title_candidate)
+            ):
+                return MetadataIdentificationResult(
+                    MetadataIdentificationStatus.NOT_FOUND,
+                    recognition.recognition_type,
+                    match=CandidateMatchResult(
+                        CandidateMatchStatus.NOT_FOUND,
+                        reasons=("文件名标明包含两部作品，请输入其中一部的完整片名。",),
+                    ),
+                    query=parsed.title_candidate,
+                    lookup_media_type=media_type,
                 )
             effective_policy = (
                 replace(

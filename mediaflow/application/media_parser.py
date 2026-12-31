@@ -34,7 +34,7 @@ class ParserOptions:
 
 
 RESOLUTION_RULES = (
-    (re.compile(r"(?i)(?<!\w)(2160p|4k|uhd)(?!\w)"), "2160p"),
+    (re.compile(r"(?i)(?<!\w)(?:2160p|4k(?:[hx]?26[45])?|uhd)(?!\w)"), "2160p"),
     (re.compile(r"(?i)(?<!\w)(1080[pi]|720p|576p|480p)(?!\w)"), None),
 )
 SOURCE_RULES = (
@@ -48,14 +48,18 @@ SOURCE_RULES = (
     (re.compile(r"(?i)(?<!\w)(?:dvd[ ._-]*rip|dvd)(?!\w)"), "DVD"),
 )
 VIDEO_RULES = (
-    (re.compile(r"(?i)(?<!\w)(?:h[ .]?264|x264|avc)(?!\w)"), "H264"),
-    (re.compile(r"(?i)(?<!\w)(?:h[ .]?265|x265|hevc)(?!\w)"), "H265"),
+    (re.compile(r"(?i)(?<!\w)(?:h[ .]?264|x264|avc|4k[hx]?264)(?!\w)"), "H264"),
+    (re.compile(r"(?i)(?<!\w)(?:h[ .]?265|x265|hevc|4k[hx]?265)(?!\w)"), "H265"),
     (re.compile(r"(?i)(?<!\w)av1(?!\w)"), "AV1"),
     (re.compile(r"(?i)(?<!\w)vp9(?!\w)"), "VP9"),
 )
+_CHANNEL_LAYOUT = r"(?:2[ .]0|5[ .]1|7[ .]1)"
 AUDIO_RULES = (
     (re.compile(r"(?i)(?<!\w)(?:true[ ._-]*hd)(?:[ ._-]*atmos)?(?!\w)"), "TRUEHD"),
-    (re.compile(r"(?i)(?<!\w)dts[ ._-]*hd(?:[ ._-]*ma)?(?!\w)"), "DTS-HD MA"),
+    (
+        re.compile(rf"(?i)(?<!\w)dts[ ._-]*hd(?:[ ._-]*ma)?(?={_CHANNEL_LAYOUT}(?!\d)|\W|$)"),
+        "DTS-HD MA",
+    ),
     (re.compile(r"(?i)(?<!\w)dts(?!\w)"), "DTS"),
     (re.compile(r"(?i)(?<!\w)(?:e[ ._-]*ac3|ddp|dd\+)(?=\d|\b)"), "EAC3"),
     (re.compile(r"(?i)(?<!\w)(?:ac3|dolby[ ._-]*digital|dd)(?=\d|\b)"), "AC3"),
@@ -91,7 +95,7 @@ LANGUAGE_RULES = (
 NOISE_PATTERN = re.compile(
     r"(?i)(?<!\w)(?:proper|repack|rerip|internal|multi|dual|10bit|8bit)(?!\w)"
 )
-CHANNEL_PATTERN = re.compile(r"(?<!\d)(2[ .]0|5[ .]1|7[ .]1)(?!\d)")
+CHANNEL_PATTERN = re.compile(rf"(?<!\d)({_CHANNEL_LAYOUT})(?!\d)")
 FRAME_SIZE_PATTERN = re.compile(r"(?<!\d)\d{3,5} *[xX×] *\d{3,5}(?!\d)")
 _TITLE_BOUNDARY_PATTERNS = (
     *(
@@ -131,8 +135,10 @@ MALFORMED_EPISODE = re.compile(r"(?i)(?:S\d{1,2}E(?!\d)|SXXE\d|S\d{1,2}EXX)")
 GENERIC_DIRECTORIES = {"downloads", "download", "movies", "movie", "tv", "media", "video", "videos"}
 _STAGING_DIRECTORY = re.compile(r"\.cinedock-[0-9a-f]{12}", re.IGNORECASE)
 _TMDB_DIRECTORY_ID = re.compile(r"\[tmdbid-([1-9][0-9]{0,9})\]", re.IGNORECASE)
+_RELEASE_SITE = r"www\.(?:[a-z0-9-]+\.)+[a-z]{2,}"
 _RELEASE_SITE_PREFIX = re.compile(
-    r"(?P<group>[^.()\[\]{}（）【】]+)(?<!\s)\(www\.(?:[a-z0-9-]+\.)+[a-z]{2,}\)[._]+",
+    rf"(?:(?P<group>[^.()\[\]{{}}（）【】]+)(?<!\s)\({_RELEASE_SITE}\)[._]+"
+    rf"|\[{_RELEASE_SITE}\][\s._]*)",
     re.IGNORECASE | re.ASCII,
 )
 _FILENAME_SEPARATORS = re.compile(r"[\s._\[\]{}()]+")
@@ -143,12 +149,27 @@ _SQUARE_CLOSERS = frozenset("]】］")
 _DISC_RELEASE_PREFIX = re.compile(r"^\[[A-Z]{2,8}-[0-9]{2,4}\]\]+[\s._]*(?=\[[^\[\]]+\s+\d{4}\]|$)")
 _RELEASE_NOTE_SEPARATOR = re.compile(r"[\s._,，、+]+")
 _RELEASE_NOTE_TOKEN = re.compile(
-    r"(?:国版|港版|台版|日版|美版)?(?:新索|蓝光)?原盘(?:中字)?"
-    r"|(?:上译|央视)?国配|(?:国语|普通话|粤语)配音|粤配|国(?:台)?粤配|国粤双语"
-    r"|(?:原生|简体|繁体)?中字|中英双字"
-    r"|(?:(?:中文|中英|简英|繁英|简中|繁中|简体|繁体|无)(?:双语)?|双语)字幕"
+    r"(?:对应)?(?:(?:国配|粤配|中文|中英|简英|繁英|简中|繁中|简繁|简体|繁体|国粤|无)"
+    r"(?:双语)?|双语)字幕"
+    r"|(?:(?:国|港|台|日|美|英|法|德|意|意大利)版)?(?:新索|蓝光)?原盘(?:中字)?"
+    r"|(?:国粤|国语|普通话|粤语)(?:双语|音轨|配音)"
+    r"|(?:上译|央视)?国配|粤配|国(?:台)?粤配"
+    r"|(?:原生|简体|繁体)?中字|中英双字|邵氏"
 )
-_RELEASE_NOTE_QUALIFIER = re.compile(r"DIY|4K|UHD|2160p|1080[pi]", re.IGNORECASE)
+_RELEASE_NOTE_QUALIFIER = re.compile(r"DIY|简繁", re.IGNORECASE)
+_RELEASE_NOTE_SCRIPT_BOUNDARY = re.compile(
+    r"(?<=[\u3400-\u9fff])(?=[a-zA-Z0-9])|(?<=[a-zA-Z0-9])(?=[\u3400-\u9fff])"
+)
+_RELEASE_NOTE_TECHNICAL_PATTERNS = (
+    *(
+        pattern
+        for rules in (RESOLUTION_RULES, SOURCE_RULES, VIDEO_RULES, AUDIO_RULES, HDR_RULES)
+        for pattern, _ in rules
+    ),
+    CHANNEL_PATTERN,
+)
+_BARE_AUDIO_LABEL = re.compile(r"(?<=\S) 国粤(?:双语|音轨) *$")
+_STUDIO_LABEL = re.compile(r"(?<=\S) 邵氏 *$")
 
 
 class FilenameNormalizer:
@@ -188,7 +209,11 @@ class FilenameParser:
         if prefix := _RELEASE_SITE_PREFIX.match(stem):
             # Exclude the entire prefix before interpreting title or tag evidence.
             result = self._parse_text(actual_name, stem[prefix.end() :], extension)
-            if result.title_candidate:
+            # A named site prefix followed only by a year-like number can be
+            # a parenthetical in the title followed by its year.
+            candidate = result.title_candidate
+            year_like = candidate.isdecimal() and len(candidate) == 4
+            if candidate and not (prefix.group("group") and year_like):
                 return replace(
                     result,
                     normalized_filename=FilenameNormalizer.normalize(stem),
@@ -198,8 +223,9 @@ class FilenameParser:
 
     def _parse_text(self, original: str, stem: str, extension: str) -> ParseResult:
         normalized = FilenameNormalizer.normalize(stem)
-        title_stem = _without_release_notes(stem)
+        title_stem, tag_stem = _release_texts(stem)
         title_text = FilenameNormalizer.normalize(title_stem)
+        tag_text = FilenameNormalizer.normalize(tag_stem) if tag_stem != stem else normalized
         warnings: list[ParseWarning] = []
         evidence: list[ParseEvidence] = []
         episode = self._episode(title_text)
@@ -214,23 +240,33 @@ class FilenameParser:
             warnings.append(
                 ParseWarning(ParseWarningCode.MULTIPLE_YEAR_CANDIDATES, "multiple filename years")
             )
-        resolution, _ = _first_rule(normalized, RESOLUTION_RULES)
-        source, _ = _first_rule(normalized, SOURCE_RULES)
-        video, _ = _first_rule(normalized, VIDEO_RULES)
-        audio, _ = _first_rule(normalized, AUDIO_RULES)
-        hdr_tags, _ = _all_rules(normalized, HDR_RULES)
-        versions, _ = _all_rules(normalized, VERSION_RULES)
-        languages, _ = _all_rules(normalized, LANGUAGE_RULES)
-        channel_match = CHANNEL_PATTERN.search(normalized)
+        resolution, _ = _first_rule(tag_text, RESOLUTION_RULES)
+        source, _ = _first_rule(tag_text, SOURCE_RULES)
+        video, _ = _first_rule(tag_text, VIDEO_RULES)
+        audio, _ = _first_rule(tag_text, AUDIO_RULES)
+        hdr_tags, _ = _all_rules(tag_text, HDR_RULES)
+        versions, _ = _all_rules(tag_text, VERSION_RULES)
+        languages, _ = _all_rules(tag_text, LANGUAGE_RULES)
+        channel_match = CHANNEL_PATTERN.search(tag_text)
         channels = channel_match.group(1).replace(" ", ".") if channel_match else None
-        boundary_spans = [span for span in (episode.span, year_span) if span is not None]
-        boundary_spans.extend(
-            match.span()
-            for pattern in _TITLE_BOUNDARY_PATTERNS
-            if (match := pattern.search(title_text))
+        technical_start = min(
+            (
+                match.start()
+                for pattern in _TITLE_BOUNDARY_PATTERNS
+                if (match := pattern.search(title_text))
+            ),
+            default=None,
         )
-        boundary = min((span[0] for span in boundary_spans), default=None)
+        boundaries = [span[0] for span in (episode.span, year_span) if span is not None]
+        if technical_start is not None:
+            boundaries.append(technical_start)
+        boundary = min(boundaries, default=None)
         title = _filename_title(title_stem, boundary, year_span)
+        audio_label = _BARE_AUDIO_LABEL.search(title)
+        if audio_label:
+            title = title[: audio_label.start()]
+        if audio_label or (boundary is not None and boundary == technical_start):
+            title = _STUDIO_LABEL.sub("", title)
         release_group = self._release_group(
             stem, normalized, boundary is not None or resolution is not None
         )
@@ -432,7 +468,8 @@ class PathParser:
             candidate = directories[-1]
             if not SEASON_DIRECTORY.fullmatch(FilenameNormalizer.normalize(candidate)):
                 title_directory = candidate
-        normalized = FilenameNormalizer.normalize(_without_release_notes(title_directory))
+        title_stem, _ = _release_texts(title_directory)
+        normalized = FilenameNormalizer.normalize(title_stem)
         year, span = self._year(normalized)
         boundary = span[0] if span else len(normalized)
         if frame_size := FRAME_SIZE_PATTERN.search(normalized):
@@ -579,7 +616,12 @@ def _season_number(value: str) -> int:
 def _year_matches(value: str) -> Iterator[re.Match[str]]:
     # Mask dimensions without shifting the offsets used to extract titles.
     without_frame_sizes = FRAME_SIZE_PATTERN.sub(lambda match: " " * len(match[0]), value)
-    return re.finditer(r"(?<![A-Za-z\d])(\d{4})(?![A-Za-z\d])", without_frame_sizes)
+    # A leading number belongs to the title (1917, 2001 A Space Odyssey).
+    return (
+        match
+        for match in re.finditer(r"(?<![A-Za-z\d])(\d{4})(?![A-Za-z\d])", without_frame_sizes)
+        if match.start() != 0
+    )
 
 
 def _first_rule(value: str, rules):
@@ -637,21 +679,31 @@ def _has_title_year_wrapper(stem: str, year_start: int, year_end: int) -> bool:
 
 
 def is_release_note(value: str) -> bool:
-    # DIY can be joined directly to a subtitle descriptor.
-    tokens = _RELEASE_NOTE_SEPARATOR.split(re.sub(r"(?i)\bDIY(?=[^\W\d_])", "DIY ", value))
-    notes = tuple(
-        token for token in tokens if token and not _RELEASE_NOTE_QUALIFIER.fullmatch(token)
-    )
-    return bool(notes) and all(_RELEASE_NOTE_TOKEN.fullmatch(token) for token in notes)
+    # Technical qualifiers do not alone make a bracketed title a release note.
+    value = FilenameNormalizer.normalize(_RELEASE_NOTE_SCRIPT_BOUNDARY.sub(" ", value))
+    for pattern in _RELEASE_NOTE_TECHNICAL_PATTERNS:
+        value = pattern.sub(" ", value)
+    has_note = False
+    for token in _RELEASE_NOTE_SEPARATOR.split(value):
+        if not token or _RELEASE_NOTE_QUALIFIER.fullmatch(token):
+            continue
+        end = 0
+        while match := _RELEASE_NOTE_TOKEN.match(token, end):
+            end = match.end()
+        if end != len(token):
+            return False
+        has_note = True
+    return has_note
 
 
-def _without_release_notes(title: str) -> str:
+def _release_texts(stem: str) -> tuple[str, str]:
     # Only remove complete top-level groups, not a note-like phrase nested in a title.
     closers: list[str] = []
-    parts: list[str] = []
+    title_parts: list[str] = []
+    tag_parts: list[str] = []
     start = kept_from = 0
     previous = -1
-    for bracket in _TITLE_BRACKET.finditer(title):
+    for bracket in _TITLE_BRACKET.finditer(stem):
         flat_group = previous == start
         previous = bracket.start()
         value = bracket[0]
@@ -663,7 +715,7 @@ def _without_release_notes(title: str) -> str:
             note = (
                 flat_group
                 and len(closers) == 1
-                and is_release_note(title[start + 1 : bracket.start()])
+                and is_release_note(stem[start + 1 : bracket.start()])
             )
             if value != closers[-1] and not (
                 note and value in _SQUARE_CLOSERS and closers[-1] in _SQUARE_CLOSERS
@@ -671,10 +723,17 @@ def _without_release_notes(title: str) -> str:
                 continue
             closers.pop()
             if note:
-                parts.append(title[kept_from:start])
+                title_parts.append(stem[kept_from:start])
+                tag_parts.append(stem[kept_from : start + 1])
+                tag_parts.append(
+                    _RELEASE_NOTE_SCRIPT_BOUNDARY.sub(" ", stem[start + 1 : bracket.start()])
+                )
+                tag_parts.append(value)
                 kept_from = bracket.end()
-    parts.append(title[kept_from:])
-    return _DISC_RELEASE_PREFIX.sub("", " ".join(parts).strip())
+    title_parts.append(stem[kept_from:])
+    tag_parts.append(stem[kept_from:])
+    title = _DISC_RELEASE_PREFIX.sub("", " ".join(title_parts).strip())
+    return title, "".join(tag_parts)
 
 
 def _clean_title(value: str) -> str:

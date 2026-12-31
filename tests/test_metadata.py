@@ -771,7 +771,10 @@ class BilingualTitleTests(unittest.TestCase):
                 ("山间来信，海上回声", "Echoes Across the Water"),
             ),
             ("三体 Three-Body", ("三体", "Three-Body")),
+            ("[亚当斯一家2] The Addams Family 2", ("亚当斯一家2", "The Addams Family 2")),
+            ("亚当斯一家 2 The Addams Family 2", ("亚当斯一家 2", "The Addams Family 2")),
             ("A计划", ()),
+            ("A计划2（终章）", ()),
             ("X战警", ()),
             ("星河 [回声] Echoes Across the Water", ()),
             ("[星河] Echoes (Across the Water)", ()),
@@ -782,6 +785,31 @@ class BilingualTitleTests(unittest.TestCase):
         ):
             with self.subTest(title=title):
                 self.assertEqual((title, *parts), _title_variants(title))
+
+    def test_either_complete_movie_title_earns_title_and_parse_points_once(self):
+        filename = "吉星拱照.The.Fun, the.Luck, and.the.Tycoon.1990.iso"
+        parsed = MediaParserService().parse(FileContext("local", "source", filename, filename))
+        chinese, english = "吉星拱照", "The Fun, the Luck, and the Tycoon"
+        matcher = CandidateMatcher()
+        for title, original_title in ((chinese, None), (english, None), (chinese, english)):
+            with self.subTest(title=title, original_title=original_title):
+                candidate = MediaCandidate(
+                    "tmdb", "1", MediaType.MOVIE, title, original_title, 1990
+                )
+                matched = matcher.match(parsed, (candidate,), policy())
+                (score,) = matched.candidate_scores
+                self.assertEqual(CandidateMatchStatus.MATCHED, matched.status)
+                self.assertEqual(100, score.total_score)
+                self.assertEqual(title, score.matched_local_title)
+                self.assertEqual(title, score.matched_provider_title)
+                self.assertEqual(
+                    [("title", 65), ("parse_evidence", 10)],
+                    [
+                        (part.name, part.score)
+                        for part in score.components
+                        if part.name in {"title", "parse_evidence"}
+                    ],
+                )
 
     @staticmethod
     def tv(provider_id, title, year, **extra):

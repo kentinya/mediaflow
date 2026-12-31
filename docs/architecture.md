@@ -220,17 +220,19 @@ The policy reference and the matched source remain separate facts.
 Organizing metadata keeps the complete parsed query. Clearly separated Chinese and English titles
 (including a leading `[中文标题]` followed by an English title)
 also participate as title alternatives, with only the best comparison contributing title points.
-Internal Chinese punctuation stays within the title. Parsed title evidence uses the same variants
-and normalization, earning its bounded contribution once only when it exactly supports a title
-or alias of the candidate.
+Internal punctuation and sequel numbers stay within each title. Parsed title evidence uses the
+same variants and normalization, earning its bounded contribution once only when it exactly
+supports a title or alias of the candidate.
 If the complete query has no candidate eligible for review, the same search may try those two
 titles within the existing request budget, reserving identity and required season lookups.
 Results are deduplicated by media type and provider ID before the shared scoring and review gates.
 For an English-only automatic query with no candidate eligible for review, TMDB can also
 search one page in English without relaxing the year condition. The merged candidates retain
 English title evidence for scoring; details and seasons still use the configured language.
-The parser excludes recognized bracketed disc annotations from title evidence without dropping
-their technical tags or treating arbitrary bracketed text as a release note.
+The parser recognizes complete bracketed release annotations before determining the title
+boundary. It preserves their technical tags, including compact codec/channel labels, and does
+not strip arbitrary bracketed title text as a release note. An explicit two-work movie title
+marked `Title + Title 2in1` goes to metadata correction instead of automatic title search.
 
 Bounded same-directory NFO reads are read-only. XML DTD/ENTITY input and oversized documents are
 rejected. Movie/show/season/episode and external-ID evidence can supplement filename evidence. NFO
