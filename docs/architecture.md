@@ -398,9 +398,12 @@ returns the request identity. A lost admission response is checked using that or
 The request is never replayed while its outcome is unknown.
 
 The Worker performs bounded discovery, stability observation and complete production analysis on
-the admitted Task. The item analyzer builds plan and review evidence. The preview service owns
-the batch and plan versions. Findings, attachments, conflicts, capabilities, destinations and
-incomplete scope remain per-item evidence. Analysis and persisted decisions perform zero media
+the admitted Task. Files applies the pinned primary-file limit after completing the current
+parent's pages and attachment association. Stable, unowned primaries fill the batch; reaching
+the limit can leave unopened directories, not an incomplete read of an admitted parent. A
+read or traversal failure is separate and cannot authorize that prefix. The item analyzer builds
+plan and review evidence. The preview service owns the batch and plan versions. Findings,
+attachments, conflicts, capabilities, destinations and incomplete scope remain per-item evidence. Analysis and persisted decisions perform zero media
 mutations. The operator reviews the exact fixed summary, selects eligible items and confirms the
 permitted effects. At confirmation the backend binds principal, plan, configuration, items and effect
 scope, consumes single-use authority and atomically admits execution. The Worker revalidates the
@@ -461,7 +464,7 @@ sources pass the live version check and atomic ownership/history admission. It c
 selected parents and reuses their in-run listings for NFO and attachments, never as a replacement
 for live pre-mutation checks. Failed listing completion blocks those items; an unreadable root or
 failed candidate traversal blocks the run before effects. Quota stop is distinct from failure or
-scope exhaustion. Files retains complete bounded discovery and explicit confirmation of its plan.
+scope exhaustion. Files uses its own selection, traversal and explicit confirmation of its plan.
 Files and Automation share the same queue capacity authority. A due occurrence or Run once
 counts once as an original execution; preparation and rejected admission do not count. Schedule
 removal or disable withdraws future intent without rewriting admitted work. Unchanged schedules keep

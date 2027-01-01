@@ -83,6 +83,8 @@ _REASON_DEPTH = "configured_depth_exceeded"
 _REASON_UNSAFE_ENTRY = "unsafe_provider_entry"
 _REASON_CURSOR = "repeated_provider_cursor"
 _REASON_SAFETY_DEPTH = "safety_depth_limit"
+_REASON_BATCH_FULL = "primary_batch_full"
+_REASON_PER_RUN_LIMIT = "per_run_file_limit"
 
 
 def join_source_path(root: str, relative: str) -> str:
@@ -155,6 +157,13 @@ class DiscoveryWalk:
         heartbeat: Callable[[], bool] | None,
     ) -> MediaDiscovery:
         progress = discovery.progress
+        batch_scan = (
+            progress.manual_selection
+            and discovery.auto_prepare
+            and discovery.definition_origin is None
+            and discovery.budgets.cap_primary_sources
+        )
+        primary_bound = discovery.budgets.max_primary_sources
         counters = progress.counters
         pending_files = list(progress.pending_files)
         pending_directories = list(progress.pending_directories)
@@ -166,7 +175,9 @@ class DiscoveryWalk:
         # resumed Worker can never admit the same ordinary source twice.  The
         # first durable identity/stability evidence wins.
         sources: dict[str, dict[str, object]] = {}
-        for item in discovery.sources:
+        # A Files stability pass must count only sources it re-observed: a
+        # source from a later directory cannot fill this pass's quota early.
+        for item in () if batch_scan else discovery.sources:
             path = item.get("path")
             if isinstance(path, str) and path and path not in sources:
                 sources[path] = dict(item)
@@ -205,6 +216,15 @@ class DiscoveryWalk:
                 for entry in progress.scope_entries
                 if entry.kind is DiscoveryEntryKind.DIRECTORY
             ]
+        direct_by_parent: dict[str, list[str]] = {}
+        if batch_scan:
+            # Explicit selections keep priority and their exact-file verdict.
+            # List their parents only for association, not for sibling discovery.
+            for relative in pending_files:
+                parent = relative.rpartition("/")[0]
+                direct_by_parent.setdefault(parent, []).append(relative)
+            pending_directories = [*direct_by_parent, *pending_directories]
+            pending_files = []
         started = self._monotonic()
         incomplete = progress.incomplete_reason
         status = DiscoveryStatus.RUNNING
@@ -222,7 +242,8 @@ class DiscoveryWalk:
         pass_unstable: set[str] = set()
         # The remaining real interval each still-waiting source needs.  The
         # shortest one becomes the durable re-observation deadline.
-        wait_seconds: list[float] = []
+        wait_seconds: list[tuple[str, float]] = []
+        directory_candidates: dict[str, dict[str, object]] = {}
         # The file entries observed in the directory currently being walked and
         # in the whole pass.  The authoritative attachment association is
         # evaluated over the real same-directory entry set exactly as the exact
@@ -386,6 +407,10 @@ class DiscoveryWalk:
                 sources.pop(relative, None)
                 return entry
             now = self._clock()
+            if batch_scan:
+                directory_candidates[relative] = self._source_identity(
+                    library, entry, relative, observed, now
+                )
             prior = previous.get(relative)
             verdict = stability_verdict(
                 library,
@@ -453,7 +478,10 @@ class DiscoveryWalk:
                 # a repeated page or a repeated observation pass keeps the first
                 # durable identity and never appends a second copy.
                 sources.setdefault(
-                    relative, self._source_identity(library, entry, relative, observed, now)
+                    relative,
+                    directory_candidates[relative]
+                    if batch_scan
+                    else self._source_identity(library, entry, relative, observed, now),
                 )
                 note(
                     DiscoveryFindingKind.PRIMARY, relative, "eligible_primary_source", entry, depth
@@ -472,13 +500,16 @@ class DiscoveryWalk:
                 # durable re-observation deadline, so waiting work is never
                 # reclaimed in a busy loop.
                 wait_seconds.append(
-                    stability_wait_seconds(
-                        library,
-                        entry,
-                        now=now,
-                        unchanged_previous=prior is not None
-                        and prior.matches(entry, observed.value),
-                        observed_since=resolved_since,
+                    (
+                        relative,
+                        stability_wait_seconds(
+                            library,
+                            entry,
+                            now=now,
+                            unchanged_previous=prior is not None
+                            and prior.matches(entry, observed.value),
+                            observed_since=resolved_since,
+                        ),
                     )
                 )
                 # A previously eligible source that is no longer proven stable
@@ -526,11 +557,23 @@ class DiscoveryWalk:
                 )
             elapsed = self._monotonic() - started
             if elapsed >= self._remaining_active(counters):
-                counters = replace(counters, active_seconds=counters.active_seconds + elapsed)
+                if not batch_scan:
+                    counters = replace(counters, active_seconds=counters.active_seconds + elapsed)
                 incomplete = DiscoveryIncompleteReason.TIME_LIMIT
                 refuse(incomplete)
                 status = DiscoveryStatus.PARTIAL_SUCCESS
                 break
+            if (
+                batch_scan
+                and active_directory is None
+                and not degraded
+                and counters.visited_entries <= self._budgets.max_visited_entries
+            ):
+                if len(sources) >= primary_bound or not pending_directories:
+                    if pending_directories:
+                        bump(_REASON_BATCH_FULL, pending_directories[0])
+                    status = DiscoveryStatus.COMPLETED
+                    break
             if counters.visited_entries >= self._budgets.max_visited_entries:
                 incomplete = DiscoveryIncompleteReason.ENTRY_LIMIT
                 refuse(incomplete)
@@ -548,7 +591,7 @@ class DiscoveryWalk:
                     observed_file_entries.setdefault(relative, (relative, 0, observed_entry))
                 continue
             if active_directory is None:
-                if not explicit_files_associated:
+                if not batch_scan and not explicit_files_associated:
                     explicit_directories = {
                         relative.rsplit("/", 1)[0] if "/" in relative else ""
                         for relative in observed_file_entries
@@ -568,7 +611,7 @@ class DiscoveryWalk:
                 # independent primary.  The primary bound is then evaluated
                 # against the true primary set, never against candidates that
                 # the existing association is about to demote.
-                if directory_entries:
+                if not batch_scan and directory_entries:
                     walked_directories = {
                         relative.rsplit("/", 1)[0] if "/" in relative else ""
                         for relative, _, _ in directory_entries
@@ -601,6 +644,25 @@ class DiscoveryWalk:
                 # attachment association, so a sidecar matching an admitted main
                 # file is never counted as an independent primary.
                 active_directory = pending_directories.pop(0)
+                if (
+                    batch_scan
+                    and active_directory not in direct_by_parent
+                    and active_directory.count("/") + 1 > self._budgets.max_depth
+                ):
+                    depth = active_directory.count("/")
+                    bump(_REASON_SAFETY_DEPTH, active_directory)
+                    note(
+                        DiscoveryFindingKind.TRUNCATED,
+                        active_directory,
+                        _REASON_SAFETY_DEPTH,
+                        None,
+                        depth,
+                    )
+                    counters = replace(counters, excluded_entries=counters.excluded_entries + 1)
+                    incomplete = DiscoveryIncompleteReason.SAFETY_DEPTH_LIMIT
+                    refuse(incomplete)
+                    status = DiscoveryStatus.PARTIAL_SUCCESS
+                    break
                 active_cursor = None
                 seen_cursors = []
                 # One *directory* is counted exactly once, when the walk first
@@ -610,6 +672,7 @@ class DiscoveryWalk:
                 # stopped the walk at the directory bound.
                 counters = replace(counters, visited_directories=counters.visited_directories + 1)
             directory = active_directory
+            direct_parent = directory in direct_by_parent
             page, failure, cursor_problem = self._list_page(
                 storage, library, directory, active_cursor
             )
@@ -629,6 +692,10 @@ class DiscoveryWalk:
                     incomplete = DiscoveryIncompleteReason.READ_FAILURE
                 status = DiscoveryStatus.PARTIAL_SUCCESS
                 degraded = True
+                if batch_scan:
+                    if incomplete is DiscoveryIncompleteReason.READ_FAILURE:
+                        status = DiscoveryStatus.FAILED
+                    break
                 active_directory = None
                 active_cursor = None
                 seen_cursors = []
@@ -660,6 +727,8 @@ class DiscoveryWalk:
                     degraded = True
                     continue
                 if raw.entry_type is StorageEntryType.DIRECTORY:
+                    if direct_parent:
+                        continue
                     if not folder_policy.may_enter_directory(relative, raw):
                         # Only an automatic walk can answer False here; a
                         # deliberate folder expansion keeps the hard traversal
@@ -678,7 +747,7 @@ class DiscoveryWalk:
                         note(DiscoveryFindingKind.EXCLUDED, relative, _REASON_DEPTH, raw, depth)
                         counters = replace(counters, excluded_entries=counters.excluded_entries + 1)
                         continue
-                    if depth + 1 > self._budgets.max_depth:
+                    if not batch_scan and depth + 1 > self._budgets.max_depth:
                         # This is the Task's own safety budget, measured below
                         # each selected folder, not the configured library
                         # depth.  A subtree the safety bound cuts off was
@@ -704,6 +773,8 @@ class DiscoveryWalk:
                     pending_directories.append(relative)
                     continue
                 directory_entries.append((relative, depth, raw))
+                if batch_scan:
+                    continue
                 observed_file_entries.setdefault(relative, (relative, depth, raw))
                 # Every ordinary file is observed first.  A sidecar is only
                 # *demoted* afterwards, and only when the production attachment
@@ -727,6 +798,8 @@ class DiscoveryWalk:
                     refuse(incomplete)
                     status = DiscoveryStatus.PARTIAL_SUCCESS
                     degraded = True
+                    if batch_scan:
+                        break
                     active_directory = None
                     active_cursor = None
                     seen_cursors = []
@@ -734,26 +807,56 @@ class DiscoveryWalk:
                 seen_cursors.append(next_cursor)
                 active_cursor = next_cursor
                 continue
+            if batch_scan:
+                if direct_parent:
+                    for relative in direct_by_parent[directory]:
+                        observe(relative, 0, None, direct=True)
+                    if observation_degraded:
+                        incomplete = DiscoveryIncompleteReason.READ_FAILURE
+                        status = DiscoveryStatus.FAILED
+                        break
+                else:
+                    for relative, entry_depth, entry in directory_entries:
+                        observe(relative, entry_depth, entry)
+                # Even when a main file is unstable or owned, an associated
+                # sidecar is not another main file. Match only inside this
+                # complete parent, using the existing pinned attachment policy.
+                candidates = set(directory_candidates)
+                self._demote_attachments(
+                    runtime,
+                    library,
+                    directory_entries,
+                    directory_candidates,
+                    snapshot_id=discovery.snapshot_id,
+                    snapshot_digest=discovery.snapshot_digest,
+                )
+                attachments = candidates - directory_candidates.keys()
+                for relative in attachments:
+                    sources.pop(relative, None)
+                pass_unstable.difference_update(attachments)
+                directory_candidates.clear()
+                directory_entries.clear()
             active_directory = None
             active_cursor = None
             seen_cursors = []
 
-        self._demote_attachments(
-            runtime,
-            library,
-            directory_entries,
-            sources,
-            snapshot_id=discovery.snapshot_id,
-            snapshot_digest=discovery.snapshot_digest,
-        )
-        self._demote_attachments(
-            runtime,
-            library,
-            list(observed_file_entries.values()),
-            sources,
-            snapshot_id=discovery.snapshot_id,
-            snapshot_digest=discovery.snapshot_digest,
-        )
+        if not batch_scan:
+            self._demote_attachments(
+                runtime,
+                library,
+                directory_entries,
+                sources,
+                snapshot_id=discovery.snapshot_id,
+                snapshot_digest=discovery.snapshot_digest,
+            )
+            self._demote_attachments(
+                runtime,
+                library,
+                list(observed_file_entries.values()),
+                sources,
+                snapshot_id=discovery.snapshot_id,
+                snapshot_digest=discovery.snapshot_digest,
+            )
         if status is DiscoveryStatus.COMPLETED and not pending_files and not pending_directories:
             # A fully completed walk observed the whole admitted scope, so a
             # source that no longer appears (removed, renamed out of the media
@@ -762,12 +865,11 @@ class DiscoveryWalk:
             for stale in tuple(sources):
                 if stale not in observed_candidates:
                     sources.pop(stale, None)
-        primary_bound = discovery.budgets.max_primary_sources
         if discovery.budgets.cap_primary_sources:
             if len(sources) > primary_bound:
                 for path in tuple(sources)[primary_bound:]:
                     del sources[path]
-                    bump("per_run_file_limit", path)
+                    bump(_REASON_PER_RUN_LIMIT, path)
         elif self._over_primary_limit(sources, primary_bound, bump, note):
             incomplete = DiscoveryIncompleteReason.PRIMARY_LIMIT
             refuse(incomplete)
@@ -807,6 +909,8 @@ class DiscoveryWalk:
             # An empty and an all-excluded scope are different truthful outcomes;
             # neither is an incomplete traversal.
             phase = "empty_excluded" if counters.excluded_entries else "empty"
+        elif status is DiscoveryStatus.FAILED:
+            phase = "failed"
         elif status is DiscoveryStatus.WAITING_STABILITY:
             phase = "waiting_stability"
         else:
@@ -820,14 +924,15 @@ class DiscoveryWalk:
         # neither spins nor consumes the traversal budget while idle.
         next_observation_at: datetime | None = None
         if status is DiscoveryStatus.WAITING_STABILITY and wait_seconds:
-            next_observation_at = self._clock() + timedelta(seconds=max(0.0, min(wait_seconds)))
+            delay = min(seconds for path, seconds in wait_seconds if path in pass_unstable)
+            next_observation_at = self._clock() + timedelta(seconds=max(0.0, delay))
         updated = replace(
             discovery,
             status=status,
             version=discovery.version + 1,
             sources=tuple(sources.values()),
             updated_at=self._clock(),
-            error=None,
+            error=incomplete.value if status is DiscoveryStatus.FAILED else None,
             next_observation_at=next_observation_at,
             progress=DiscoveryProgress(
                 phase,
@@ -841,7 +946,11 @@ class DiscoveryWalk:
                 active_directory,
                 active_cursor,
                 tuple(seen_cursors),
-                self._phase_message(status, incomplete),
+                (
+                    "the organizing batch is full; discovery did not scan the remaining scope"
+                    if _REASON_BATCH_FULL in reasons
+                    else self._phase_message(status, incomplete)
+                ),
                 tuple(refusals),
                 # Sources this walk found already owned by an unfinished organizing
                 # work are kept as their own durable per-item refusals beside the
@@ -932,6 +1041,38 @@ class DiscoveryWalk:
                 details={"discoveryId": claim_owner.discovery_id},
             )
         stripped, removed = without_reserved_sources(updated, reserved)
+        stop_reasons = {_REASON_BATCH_FULL, _REASON_PER_RUN_LIMIT}
+        if (
+            removed
+            and updated.status is DiscoveryStatus.COMPLETED
+            and updated.progress.manual_selection
+            and updated.definition_origin is None
+            and updated.budgets.cap_primary_sources
+            and len(updated.sources) == updated.budgets.max_primary_sources
+            and (
+                updated.progress.counters.unstable_entries
+                or any(reason.reason in stop_reasons for reason in updated.progress.reasons)
+            )
+        ):
+            # The quota was provisional until the atomic ownership check.
+            # Rewalk the admitted scope with the saved observations and existing
+            # budgets so a racing owner does not take a slot in this batch.
+            stripped = replace(
+                stripped,
+                status=DiscoveryStatus.RUNNING,
+                progress=replace(
+                    stripped.progress,
+                    phase="running",
+                    pending_files=(),
+                    pending_directories=(),
+                    reasons=tuple(
+                        reason
+                        for reason in stripped.progress.reasons
+                        if reason.reason not in stop_reasons
+                    ),
+                    message="bounded discovery is running",
+                ),
+            )
         persisted = self._progress.persist(
             replace(stripped, version=current.version + 1),
             expected_version=current.version,
@@ -1377,6 +1518,8 @@ class DiscoveryWalk:
                 "the whole scope was visited, but some sources are not yet proven stable; "
                 "continue the same discovery once their size/time has stopped changing"
             )
+        if status is DiscoveryStatus.FAILED:
+            return "a source could not be read; no organizing plan was prepared"
         if status is DiscoveryStatus.PARTIAL_SUCCESS:
             return f"bounded discovery stopped at a limit: {incomplete.value}"
         return "bounded discovery is running"

@@ -185,9 +185,11 @@ stability and analysis state, bounded exclusions and read failures. Discovery is
 uses the admitted Task's pinned configuration. The Worker checks exact sources, required real
 stability intervals, configured depth and item bounds, recognition, metadata, attachments, target
 paths, capabilities and conflicts. System Settings sets the number of main files in one organizing
-pass (default 100, range 1–100). When more eligible primary files are found, the review shows the
-bounded plan and explains that the remaining files stay at the source. Discovery failures keep
-their own scope and recovery semantics.
+pass (default 100, range 1–100). The Worker completes the current directory listing and checks
+attachments before counting stable, unowned primary files. Once the batch fills it does not open
+further directories. The review covers only this batch and does not claim unvisited scope was
+checked. A read or traversal failure before that boundary is not a filled batch and does not
+produce a confirmable plan.
 
 Healthy empty, refused scope, unavailable Worker, cancelled preparation, incomplete traversal and
 analysis failure remain distinct. Closing the card does not cancel admitted work. Eligible

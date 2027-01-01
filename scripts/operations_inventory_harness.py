@@ -196,6 +196,7 @@ from mediaflow.domain.source_evidence import (  # noqa: E402
     occurrence_id_for,
     source_fingerprint,
 )
+from mediaflow.domain.storage import StorageError, StorageErrorCode  # noqa: E402
 from mediaflow.domain.task_persistence import (  # noqa: E402
     PersistentResultRecord,
     PersistentTask,
@@ -3140,7 +3141,14 @@ def manual_file_state(state: AppState, filename: str = "Three.2003.mkv") -> dict
         "Dialog/DialogReopen.2029.mkv",
         "Dialog/DialogSubsetFirst.2030.mkv",
         "Dialog/DialogSubsetSecond.2031.mkv",
-        "PrimaryLimit/DialogLimit.2032.mkv",
+        "PrimaryLimit/Explicit.unknown",
+        "PrimaryLimit/Series/AOwned.2033.mkv",
+        "PrimaryLimit/Series/AReady.2034.mkv",
+        "PrimaryLimit/Series/Bulk000.2011.mkv",
+        "PrimaryLimit/Series/DialogLimit.2032.mkv",
+        "PrimaryLimit/Series/DialogLimit.2032.zh.srt",
+        "PrimaryLimit/Series/Fresh.2034.mkv",
+        "PrimaryLimit/Series/ZZDeferred/Season000/Deferred.2011.mkv",
         "Dialog/DialogDirectLoss.2038.mkv",
         "Dialog/DialogSearch.2039.mkv",
         "Dialog/DialogClassify.2040.mkv",
@@ -3164,9 +3172,10 @@ def manual_file_state(state: AppState, filename: str = "Three.2003.mkv") -> dict
     stem = bilingual_targets.get(filename, Path(filename).name.split(".")[0])
     source = state.managed.root / "source" / filename
     destination = state.managed.root / "destination"
+    extension = Path(filename).suffix if filename.startswith("PrimaryLimit/") else ".mkv"
     targets = sorted(
         path.relative_to(destination).as_posix()
-        for path in destination.rglob(f"{stem}*.mkv")
+        for path in destination.rglob(f"{stem}*{extension}")
         if path.is_file()
     )
     return {
@@ -5108,11 +5117,31 @@ def application(environ, start_response):
         elif path == "/__harness__/run-discovery-worker" and method == "POST":
             query = urllib.parse.parse_qs(str(environ.get("QUERY_STRING", "")))
             requested_discovery = (query.get("discoveryId") or [""])[0]
-            document = (
-                run_discovery_worker_for(STATE, discovery_id=requested_discovery)
-                if requested_discovery
-                else run_discovery_worker_once(STATE)
-            )
+            if requested_discovery and query.get("tracePrimaryBatch") == ["1"]:
+                list_page = LocalStorage.list_page
+                reads = []
+
+                def observed_list_page(storage, path, *, limit, cursor=None):
+                    if path.startswith("PrimaryLimit/") or path == "PrimaryLimit":
+                        reads.append({"path": path, "cursor": cursor})
+                    if path == "PrimaryLimit/Broken":
+                        raise StorageError(
+                            StorageErrorCode.PERMISSION_DENIED,
+                            "list_page",
+                            path,
+                            "isolated browser fixture read failure",
+                        )
+                    return list_page(storage, path, limit=limit, cursor=cursor)
+
+                with patch.object(LocalStorage, "list_page", observed_list_page):
+                    document = run_discovery_worker_for(STATE, discovery_id=requested_discovery)
+                document["listPageReads"] = reads
+            else:
+                document = (
+                    run_discovery_worker_for(STATE, discovery_id=requested_discovery)
+                    if requested_discovery
+                    else run_discovery_worker_once(STATE)
+                )
         elif path == "/__harness__/arm-execute-admission" and method == "POST":
             document = arm_execute_admission_gate(STATE)
         elif path == "/__harness__/execute-admission-state" and method == "GET":

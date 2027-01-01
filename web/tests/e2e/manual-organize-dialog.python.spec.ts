@@ -28,7 +28,7 @@ type Json = Record<string, unknown>;
 const DIALOG_FILE = (index: number) =>
   `Dialog${String(index).padStart(2, "0")}.2011.mkv`;
 const UNKNOWN_FILE = "DialogUnknown.2021.mkv";
-const PRIMARY_LIMIT_DIRECTORY = "PrimaryLimit";
+const PRIMARY_BATCH_ROOT = "PrimaryLimit";
 const PRIMARY_LIMIT_FILE = "DialogLimit.2032.mkv";
 const READABILITY_DIRECTORY = "Readability";
 const READABILITY_ONE_DIRECTORY = "ReadabilityOne";
@@ -4833,105 +4833,250 @@ test("Task59.1 A59-02 manual organize readability: a 100-file batch shows 90 sel
   ).toHaveLength(0);
 });
 
-test("Files preparation uses the configured 100-file batch and leaves the remaining source", async ({
+async function openPrimaryBatchFiles(page: Page): Promise<void> {
+  await page.getByRole("link", { name: "Files", exact: true }).click();
+  await expect(page).toHaveURL(/\/resourcelib\/files/);
+  await page.getByRole("button", { name: "更多资源库" }).click();
+  await page
+    .getByRole("button", { name: "批次验证资源库", exact: true })
+    .click();
+  await expect(page.getByRole("table")).toBeVisible();
+}
+
+async function startPrimaryBatch(
+  page: Page,
+  selections: readonly string[],
+): Promise<string> {
+  await selectFiles(page, selections);
+  await page.getByRole("button", { name: "批量整理" }).click();
+  await expect(
+    page.getByRole("dialog", { name: "整理所选文件" }),
+  ).toBeVisible();
+  await expect(page).toHaveURL(/organizeDiscovery=/);
+  const id = new URL(page.url()).searchParams.get("organizeDiscovery");
+  expect(id).toBeTruthy();
+  return id as string;
+}
+
+async function readPrimaryBatch(request: APIRequestContext, id: string) {
+  const response = await request.get(
+    `${BASE}/api/operations/organize/discoveries/${id}`,
+    { headers: { Authorization: `Bearer ${ADMIN_TOKEN}` } },
+  );
+  expect(response.ok()).toBe(true);
+  return (await response.json()) as {
+    readonly status: string;
+    readonly organizeTaskId: string;
+    readonly primarySourceCount: number;
+    readonly sources: readonly { readonly path: string }[];
+    readonly previewId: string | null;
+    readonly progress: {
+      readonly incomplete: boolean;
+      readonly incompleteReason: string | null;
+      readonly visitedDirectories: number;
+      readonly unstableEntries: number;
+    };
+    readonly organizeFlow: { readonly status: string };
+    readonly selection: {
+      readonly refused: readonly {
+        readonly path: string;
+        readonly reason: string;
+      }[];
+    };
+  };
+}
+
+test("Files closes a full manual batch without reading later directories and executes only the confirmed plan", async ({
   page,
   request,
-}) => {
+}, testInfo) => {
   test.setTimeout(180_000);
-  const authHeaders = { Authorization: `Bearer ${ADMIN_TOKEN}` };
   await request.post(`${BASE}/__harness__/register-manual-worker`);
   await page.setViewportSize({ width: 1440, height: 900 });
   await connect(page);
+  await openPrimaryBatchFiles(page);
   const commands = recordCommands(page);
-
-  await page.getByRole("link", { name: "Files", exact: true }).click();
-  await expect(page).toHaveURL(/\/resourcelib\/files/);
-  await page
-    .getByRole("button", { name: /source/ })
-    .first()
-    .click();
-  await expect(page.getByRole("table")).toBeVisible();
-  await page
-    .getByRole("checkbox", { name: `选择 ${PRIMARY_LIMIT_DIRECTORY}` })
-    .check();
-  await page.getByRole("button", { name: "批量整理" }).click();
   const card = page.getByRole("dialog", { name: "整理所选文件" });
-  await expect(card).toBeVisible();
-  await expect(page).toHaveURL(/organizeDiscovery=/);
-  const discoveryId = new URL(page.url()).searchParams.get("organizeDiscovery");
-  expect(discoveryId).toBeTruthy();
-
-  const address = `${BASE}/api/operations/organize/discoveries/${encodeURIComponent(
-    discoveryId as string,
-  )}`;
-  const readDiscovery = async () => {
-    const response = await request.get(address, { headers: authHeaders });
+  const parent = `${PRIMARY_BATCH_ROOT}/Series`;
+  const main = `${parent}/${PRIMARY_LIMIT_FILE}`;
+  const subtitle = `${parent}/DialogLimit.2032.zh.srt`;
+  const untouched = [
+    `${parent}/AOwned.2033.mkv`,
+    `${parent}/AReady.2034.mkv`,
+    `${parent}/Bulk000.2011.mkv`,
+    `${parent}/Fresh.2034.mkv`,
+    `${parent}/ZZDeferred/Season000/Deferred.2011.mkv`,
+    `${PRIMARY_BATCH_ROOT}/Explicit.unknown`,
+  ];
+  const fileState = async (path: string) => {
+    const response = await request.get(
+      `${BASE}/__harness__/manual-file-state?file=${encodeURIComponent(path)}`,
+    );
     expect(response.ok()).toBe(true);
-    return (await response.json()) as {
-      readonly status: string;
-      readonly primarySourceCount: number;
-      readonly sources: readonly { readonly path: string }[];
-      readonly previewId: string | null;
-      readonly intentId: string | null;
-      readonly progress: { readonly incomplete: boolean };
-      readonly organizeFlow: { readonly status: string };
-    };
+    return response.json();
   };
-  await expect
-    .poll(
-      async () => {
-        const worker = await request.post(
-          `${BASE}/__harness__/run-discovery-worker?discoveryId=${encodeURIComponent(
-            discoveryId as string,
-          )}`,
-        );
-        expect(worker.ok()).toBe(true);
-        const discovery = await readDiscovery();
-        return discovery.previewId;
-      },
-      { timeout: 60_000, intervals: [250, 500, 1_000] },
-    )
-    .not.toBeNull();
 
-  const discovery = await readDiscovery();
+  // Leave an exact file owned by a different, still-unconfirmed Task.
+  await page.getByRole("button", { name: "Series", exact: true }).click();
+  const first = await startPrimaryBatch(page, ["AOwned.2033.mkv"]);
+  await driveDiscoveryFor(page, request, first);
+  await card.getByRole("button", { name: "关闭整理弹窗" }).click();
+  await expect(card).toHaveCount(0);
+  await page.goto("/resourcelib/files?resourceLibraryId=z-files-batch&path=");
+
+  const discoveryId = await startPrimaryBatch(page, [
+    "Explicit.unknown",
+    "Series",
+  ]);
+  const walked = await request.post(
+    `${BASE}/__harness__/run-discovery-worker?discoveryId=${discoveryId}&tracePrimaryBatch=1`,
+  );
+  expect(walked.ok()).toBe(true);
+  const { listPageReads } = (await walked.json()) as {
+    readonly listPageReads: readonly {
+      readonly path: string;
+      readonly cursor: string | null;
+    }[];
+  };
+  expect(listPageReads.filter(({ path }) => path.startsWith(parent))).toEqual([
+    { path: parent, cursor: null },
+    // The subtitle is on the next page of the directory that filled the batch.
+    { path: parent, cursor: PRIMARY_LIMIT_FILE },
+  ]);
+
+  const previewId = await driveDiscoveryFor(page, request, discoveryId);
+  const discovery = await readPrimaryBatch(request, discoveryId);
   expect(discovery).toMatchObject({
     status: "completed",
     primarySourceCount: 100,
+    progress: { incomplete: false, visitedDirectories: 2, unstableEntries: 1 },
+    organizeFlow: { status: "running" },
+    selection: {
+      refused: [expect.objectContaining({ path: "Series/AOwned.2033.mkv" })],
+    },
+  });
+  expect(discovery.sources.map(({ path }) => path)).toContain(
+    `${PRIMARY_BATCH_ROOT}/Explicit.unknown`,
+  );
+  const previewResponse = await request.get(
+    `${BASE}/api/operations/organize/previews/${previewId}`,
+    { headers: { Authorization: `Bearer ${ADMIN_TOKEN}` } },
+  );
+  expect(previewResponse.ok()).toBe(true);
+  expect(await previewResponse.text()).toContain("DialogLimit.2032.zh.srt");
+  await expect(
+    card.getByText("本批已满，未继续扫描剩余目录。其余文件留在原处。"),
+  ).toBeVisible();
+  await page.screenshot({
+    path: testInfo.outputPath("manual-full-desktop.png"),
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(
+    card.getByRole("region", { name: "本次整理概览" }),
+  ).toBeVisible();
+  await page.screenshot({
+    path: testInfo.outputPath("manual-full-narrow.png"),
+  });
+
+  await card.getByRole("button", { name: "查看 AReady.2034.mkv" }).click();
+  const include = card.getByRole("checkbox", { name: "纳入 AReady.2034.mkv" });
+  await expect(include).toBeChecked();
+  await include.uncheck();
+  await openBatchReview(card);
+  const confirm = card.getByRole("button", { name: "确认整理 1 项" });
+  await expect(confirm).toBeEnabled();
+  const executes = () =>
+    commands.filter(
+      ({ method, path }) => method === "POST" && path.endsWith("/execute"),
+    );
+  expect(executes()).toHaveLength(0);
+  for (const path of [main, subtitle, ...untouched]) {
+    expect(await fileState(path)).toMatchObject({
+      sourceExists: true,
+      destinationTargets: [],
+    });
+  }
+  await confirm.click();
+  await expect(page).toHaveURL(new RegExp(`run=${discovery.organizeTaskId}`));
+  const worker = await request.post(
+    `${BASE}/__harness__/run-worker?taskId=${discovery.organizeTaskId}`,
+  );
+  expect(worker.ok()).toBe(true);
+  expect(await worker.json()).toMatchObject({
+    ran: true,
+    taskId: discovery.organizeTaskId,
+  });
+  expect(executes()).toHaveLength(1);
+  expect(executes()[0]?.body?.["itemIds"]).toHaveLength(1);
+  for (const path of [main, subtitle]) {
+    const state = (await fileState(path)) as {
+      readonly sourceExists: boolean;
+      readonly destinationTargets: readonly string[];
+    };
+    expect(state.sourceExists).toBe(false);
+    expect(state.destinationTargets).toHaveLength(1);
+  }
+  for (const path of untouched) {
+    expect(await fileState(path)).toMatchObject({
+      sourceExists: true,
+      destinationTargets: [],
+    });
+  }
+});
+
+test("Files distinguishes an exhausted manual scope from a Storage read failure", async ({
+  page,
+  request,
+}, testInfo) => {
+  await request.post(`${BASE}/__harness__/register-manual-worker`);
+  await connect(page);
+  await openPrimaryBatchFiles(page);
+  const card = page.getByRole("dialog", { name: "整理所选文件" });
+  const small = await startPrimaryBatch(page, ["Under"]);
+  await driveDiscoveryFor(page, request, small);
+  expect(await readPrimaryBatch(request, small)).toMatchObject({
+    status: "completed",
+    primarySourceCount: 1,
+    progress: { incomplete: false, visitedDirectories: 1 },
+  });
+  await expect(
+    card.getByRole("region", { name: "本次整理概览" }),
+  ).toBeVisible();
+  await expect(card.getByText(/本批已满/)).toHaveCount(0);
+  await card.getByRole("button", { name: /关闭/ }).first().click();
+  await expect(card).toHaveCount(0);
+
+  await page.getByRole("checkbox", { name: "选择 Under" }).uncheck();
+  const broken = await startPrimaryBatch(page, ["Broken"]);
+  const worker = await request.post(
+    `${BASE}/__harness__/run-discovery-worker?discoveryId=${broken}&tracePrimaryBatch=1`,
+  );
+  expect(worker.ok()).toBe(true);
+  expect(await readPrimaryBatch(request, broken)).toMatchObject({
+    status: "failed",
+    previewId: null,
+    progress: { incomplete: true, incompleteReason: "read_failure" },
+    organizeFlow: { status: "failed" },
+  });
+  await expect(
+    card.getByText("未能读取所选来源", { exact: true }),
+  ).toBeVisible();
+  await card.getByText("查看读取失败条目 · 1 项", { exact: true }).click();
+  await expect(card.getByText(/^Broken · /)).toBeVisible();
+  await expect(card.getByRole("button", { name: /确认整理/ })).toHaveCount(0);
+  await page.screenshot({
+    path: testInfo.outputPath("manual-read-failure.png"),
+  });
+  await card.getByRole("button", { name: "返回文件页" }).click();
+  await expect(card).toHaveCount(0);
+  const recovered = await startPrimaryBatch(page, ["Broken"]);
+  expect(recovered).not.toBe(broken);
+  await driveDiscoveryFor(page, request, recovered);
+  expect(await readPrimaryBatch(request, recovered)).toMatchObject({
+    status: "completed",
+    primarySourceCount: 1,
     progress: { incomplete: false },
   });
-  expect(discovery.sources).toHaveLength(100);
-  expect(discovery.sources.map((source) => source.path)).not.toContain(
-    `${PRIMARY_LIMIT_DIRECTORY}/${PRIMARY_LIMIT_FILE}`,
-  );
-  expect(discovery.previewId).toBeTruthy();
-  expect(discovery.intentId).toBeTruthy();
-  expect(discovery.organizeFlow.status).toBe("running");
-  await expect(
-    card.getByText("本次已达到整理文件上限，其余文件留在原处。", {
-      exact: true,
-    }),
-  ).toBeVisible();
-  expect(
-    commands.filter(
-      (command) =>
-        command.method === "POST" &&
-        /\/operations\/organize\/previews\/[^/]+\/execute$/.test(command.path),
-    ),
-  ).toHaveLength(0);
-
-  const remainingFile = await request.get(
-    `${BASE}/__harness__/manual-file-state?file=${encodeURIComponent(
-      `${PRIMARY_LIMIT_DIRECTORY}/${PRIMARY_LIMIT_FILE}`,
-    )}`,
-  );
-  expect(remainingFile.ok()).toBe(true);
-  expect(await remainingFile.json()).toMatchObject({
-    sourceExists: true,
-    destinationTargets: [],
-  });
-  await card.getByRole("button", { name: "关闭", exact: true }).click();
-  await expect(card).toHaveCount(0);
-  await expect(page).toHaveURL(/\/resourcelib\/files/);
 });
 
 test("Task59.4 a preparation cancelled from another tab keeps the shared Files first screen", async ({

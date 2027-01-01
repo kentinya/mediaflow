@@ -45,6 +45,12 @@ export function getPreparationStoppedTitle(
   if (preparation.progress.materialRefusal !== null) {
     return "未能完整检查所选目录";
   }
+  if (
+    preparation.status === "failed" &&
+    preparation.progress.incompleteReason === "read_failure"
+  ) {
+    return "未能读取所选来源";
+  }
   if (preparation.status === "failed") return "准备失败";
   if (preparationSummaryReadFailed) return "暂时无法读取计划";
   if (preparationNoPrimarySources) {
@@ -166,9 +172,11 @@ function preparationStatusFor({
               ? preparation.previewId === null
                 ? "后台已停止检查。本次未生成可确认方案，原文件仍在。"
                 : "后台已停止检查，原文件仍在。可在任务详情查看结果。"
-              : preparation?.progress.incomplete
-                ? "遍历达到范围限制，本次未产生可确认方案，也未变更媒体。回到文件页缩小范围。"
-                : "后台检查未完成，没有产生可确认方案，也未修改文件；请重新读取或从文件页重新发起。";
+              : preparation?.progress.incompleteReason === "read_failure"
+                ? "本次未生成整理方案，文件未变更。请恢复来源读取后，从文件页重新发起。"
+                : preparation?.progress.incomplete
+                  ? "遍历达到范围限制，本次未产生可确认方案，也未变更媒体。回到文件页缩小范围。"
+                  : "后台检查未完成，没有产生可确认方案，也未修改文件；请重新读取或从文件页重新发起。";
     return {
       title: preparationStoppedTitle,
       copy,
@@ -314,9 +322,11 @@ function preparationProgressFor({
           ? "原计划已生成"
           : preparationNoPrimarySources
             ? "找到 0 个主文件"
-            : preparation?.progress.materialRefusal !== null
-              ? "发现范围不完整"
-              : "准备已停止";
+            : preparation?.progress.incompleteReason === "read_failure"
+              ? "读取来源时停止"
+              : preparation?.progress.materialRefusal !== null
+                ? "发现范围不完整"
+                : "准备已停止";
   }
   const preparationPrimarySourceCount = preparation.progress.primarySources;
   const found =

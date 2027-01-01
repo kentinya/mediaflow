@@ -5,6 +5,7 @@ import { useFirstProgressMinimum } from "../../../shared/ui/read-reveal";
 import {
   ManualOrganizePreparation,
   ManualOrganizePreparationNotice,
+  ManualOrganizeSourceReadFindings,
 } from "./ManualOrganizePreparation";
 import {
   describePreparationScope,
@@ -149,6 +150,7 @@ export function useManualOrganizePreparationView({
       (filesHost &&
         preparation?.previewId == null &&
         (preparation?.status === "cancelled" ||
+          preparation?.progress.incompleteReason === "read_failure" ||
           primaryLimitStopped ||
           preparationNoPrimarySources ||
           preparation?.progress.materialRefusal != null)));
@@ -300,6 +302,15 @@ export function useManualOrganizePreparationView({
               onRun: requestAnalysis,
             }
           : null
+      }
+      failureDetails={
+        preparation?.status === "failed" && preparationSourceReadIncomplete ? (
+          <ManualOrganizeSourceReadFindings
+            labelText="查看读取失败条目"
+            progress={preparation.progress}
+            allowSubset={false}
+          />
+        ) : null
       }
       notice={preparationNoticeContent}
     />

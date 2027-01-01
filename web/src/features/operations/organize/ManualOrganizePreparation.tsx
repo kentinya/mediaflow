@@ -103,6 +103,7 @@ interface ManualOrganizePreparationProps {
     readonly onRun: () => void;
   } | null;
   readonly notice: ReactNode;
+  readonly failureDetails?: ReactNode;
   readonly onRetryPreparation: () => void;
   readonly onRetryHandoff?: () => void;
 }
@@ -120,6 +121,7 @@ export function ManualOrganizePreparation({
   preparationExclusions,
   analysis,
   notice,
+  failureDetails,
   onRetryPreparation,
   onRetryHandoff,
 }: ManualOrganizePreparationProps) {
@@ -304,6 +306,7 @@ export function ManualOrganizePreparation({
           </div>
         </div>
       ) : null}
+      {failureDetails}
       {preparationExclusions.length > 0 ? (
         <div className="mf-organize-preparation-note" role="status">
           <p>
@@ -360,5 +363,33 @@ export function ManualOrganizePreparation({
       ) : null}
       {notice}
     </div>
+  );
+}
+
+export function ManualOrganizeSourceReadFindings({
+  labelText,
+  progress,
+  allowSubset = true,
+}: {
+  readonly labelText: string;
+  readonly progress: OrganizeDiscoveryModel["progress"];
+  readonly allowSubset?: boolean;
+}) {
+  return (
+    <details className="mf-organize-overview-refused">
+      <summary>
+        {labelText} · {progress.errorEntries} 项
+      </summary>
+      {progress.findings
+        .filter((finding) => finding.kind === "error")
+        .map((finding) => (
+          <p key={finding.path} className="mf-exact-identity">
+            {finding.path} · {label(REASON_LABELS, finding.reason)}
+          </p>
+        ))}
+      {allowSubset ? (
+        <p>未能读取来源，该范围未进入计划。其余已核对的文件仍可确认。</p>
+      ) : null}
+    </details>
   );
 }

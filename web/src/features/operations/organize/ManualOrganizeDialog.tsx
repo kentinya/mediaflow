@@ -71,10 +71,8 @@ import { ManualOrganizeConfirmationReview } from "./ManualOrganizeBatchReview";
 import { getManualOrganizeConfirmation } from "./manual-organize-confirmation";
 import type { ManualOrganizeConfirmAction } from "./ManualOrganizeConfirmFooter";
 import { ManualOrganizeFileReview } from "./ManualOrganizeFileReview";
-import {
-  ManualOrganizeDialogBody,
-  ManualOrganizeSourceReadFindings,
-} from "./ManualOrganizeDialogBody";
+import { ManualOrganizeDialogBody } from "./ManualOrganizeDialogBody";
+import { ManualOrganizeSourceReadFindings } from "./ManualOrganizePreparation";
 import { ManualOrganizeDialogFooter } from "./ManualOrganizeDialogFooter";
 import {
   getManualOrganizeReviewDraft,
@@ -1031,10 +1029,16 @@ export function ManualOrganizeDialog({
         renderRow={(row, phase) => renderFilesOverviewRow(row, false, phase)}
         taskFacts={filesTaskItemFacts}
         selection={preparation?.selection}
-        reachedFileLimit={
+        fileLimitNotice={
           preparation?.progress.reasons.some(
-            (reason) => reason.reason === "per_run_file_limit",
-          ) === true
+            (reason) => reason.reason === "primary_batch_full",
+          )
+            ? "本批已满，未继续扫描剩余目录。其余文件留在原处。"
+            : preparation?.progress.reasons.some(
+                  (reason) => reason.reason === "per_run_file_limit",
+                )
+              ? "本次已达到整理文件上限，其余文件留在原处。"
+              : null
         }
         notice={filesOverviewNotice}
         blocker={filesSettledOverview ? null : confirmationBlocker}

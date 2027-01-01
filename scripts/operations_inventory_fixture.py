@@ -769,19 +769,36 @@ def build_managed_state(
     os.utime(dialog_root / "DialogLostResponse.2046.mkv", (conflict_time, conflict_time))
     os.utime(dialog_root / "DialogLostSibling.2047.mkv", (conflict_time, conflict_time))
     os.utime(dialog_root / "DialogClassify.2040.mkv", (conflict_time, conflict_time))
-    # PATCH-20261120-2 browser fixture: one dedicated directory with exactly
-    # 101 eligible primaries.  Its walk stops at the durable primary bound; one
-    # of them is the unambiguous source re-selected for the new small batch.
+    # A paged parent that fills one manual batch, with lots of untouched scope.
     primary_limit_root = source_root / "PrimaryLimit"
-    primary_limit_root.mkdir(parents=True, exist_ok=True)
-    for index in range(100):
-        bulk = primary_limit_root / f"Bulk{index:03d}.2011.mkv"
-        bulk.write_bytes(b"primary limit bulk synthetic media")
-        old_time = time.time() - 86400
+    series = primary_limit_root / "Series"
+    series.mkdir(parents=True)
+    old_time = time.time() - 86400
+    for index in range(97):
+        bulk = series / f"Bulk{index:03d}.2011.mkv"
+        bulk.write_bytes(b"primary batch fixture")
         os.utime(bulk, (old_time, old_time))
-    limit_file = primary_limit_root / "DialogLimit.2032.mkv"
-    limit_file.write_bytes(b"primary limit named synthetic media")
-    os.utime(limit_file, (conflict_time, conflict_time))
+    for name in (
+        "Series/AOwned.2033.mkv",
+        "Series/AReady.2034.mkv",
+        "Series/DialogLimit.2032.mkv",
+        "Series/DialogLimit.2032.zh.srt",
+        "Explicit.unknown",
+        "Under/UnderLimit.2011.mkv",
+        "Broken/Unreadable.2011.mkv",
+    ):
+        path = primary_limit_root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"primary batch fixture")
+        os.utime(path, (old_time, old_time))
+    fresh = series / "Fresh.2034.mkv"
+    fresh.write_bytes(b"unstable primary batch fixture")
+    future_time = time.time() + 86400
+    os.utime(fresh, (future_time, future_time))
+    for index in range(207):
+        season = series / "ZZDeferred" / f"Season{index:03d}"
+        season.mkdir(parents=True)
+        (season / "Deferred.2011.mkv").write_bytes(b"unvisited media")
     # PATCH-20261122-1 browser fixture: one directory with exactly 100 primary
     # files.  Ninety resolve to one unambiguous identity; ten deliberately have
     # no candidate, so one real batch summary carries both a large selected
@@ -1246,6 +1263,21 @@ def build_managed_state(
             },
         },
     )
+    document["resourceLibraries"].append(
+        {
+            "id": "z-files-batch",
+            "name": "批次验证资源库",
+            "storageId": "source-storage",
+            "storagePath": "PrimaryLimit",
+            "enabled": True,
+            "extensions": ["mkv"],
+            "stability": {
+                "minimumAgeSeconds": 1,
+                "modifiedThresholdSeconds": 0,
+                "stableSizeDurationSeconds": 0,
+            },
+        }
+    )
     add_recognition_match(
         document,
         "A",
@@ -1260,12 +1292,7 @@ def build_managed_state(
                     {
                         "field": "resource_library_id",
                         "operator": "equals",
-                        "value": "source",
-                    },
-                    {
-                        "field": "path",
-                        "operator": "contains",
-                        "value": "/PrimaryLimit/",
+                        "value": "z-files-batch",
                     },
                     {"field": "extension", "operator": "in", "value": ["mkv"]},
                 ],
@@ -2127,6 +2154,15 @@ def build_managed_state(
                         MediaType.MOVIE,
                         "DialogLimit",
                         year=2032,
+                        genres=("Animation",),
+                        countries=("JP",),
+                    ),
+                    MediaCandidate(
+                        "tmdb",
+                        "718",
+                        MediaType.MOVIE,
+                        "AReady",
+                        year=2034,
                         genres=("Animation",),
                         countries=("JP",),
                     ),

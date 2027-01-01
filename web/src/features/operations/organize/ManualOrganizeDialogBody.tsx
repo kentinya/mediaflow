@@ -6,11 +6,7 @@ import { FilesStatusCard } from "./FilesStatusCard";
 import { ManualOrganizeRecordDetail } from "./ManualOrganizeFileRecord";
 import { ManualOrganizeAnalysisReadback } from "./ManualOrganizeFileReview";
 import { OrganizeHistoryReminder } from "./organize-summary";
-import {
-  PREPARATION_STATUS_LABELS,
-  REASON_LABELS,
-  label,
-} from "./organize-status-labels";
+import { PREPARATION_STATUS_LABELS, label } from "./organize-status-labels";
 
 interface ManualOrganizeDialogBodyProps {
   readonly step: "review" | "confirm";
@@ -123,29 +119,5 @@ export function ManualOrganizeDialogBody({
           ? review
           : confirmation}
     </>
-  );
-}
-
-export function ManualOrganizeSourceReadFindings({
-  labelText,
-  progress,
-}: {
-  readonly labelText: string;
-  readonly progress: OrganizeDiscoveryModel["progress"];
-}) {
-  return (
-    <details className="mf-organize-overview-refused">
-      <summary>
-        {labelText} · {progress.errorEntries} 项
-      </summary>
-      {progress.findings
-        .filter((finding) => finding.kind === "error")
-        .map((finding) => (
-          <p key={finding.path} className="mf-exact-identity">
-            {finding.path} · {label(REASON_LABELS, finding.reason)}
-          </p>
-        ))}
-      <p>未能读取来源，该范围未进入计划。其余已核对的文件仍可确认。</p>
-    </details>
   );
 }

@@ -19,6 +19,7 @@ from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
+from unittest import mock
 
 from mediaflow.application.configuration_snapshot import ManagedConfigurationService
 from mediaflow.application.manual_organize import ManualOrganizeIntentService
@@ -773,6 +774,184 @@ class RetainedTaskKernelFilesJourneyTests(_DiscoveryFixture):
             self.assertEqual(1, len(settled["sources"]), settled)
             self.assertEqual(0, settled["progress"]["unstableEntries"], settled)
             self.assertEqual(1, settled["primarySourceCount"], settled)
+            self.assertEqual([], value.source.mutations)
+            self.assertEqual([], value.target.mutations)
+
+    def test_manual_quota_counts_complete_parent_groups_and_skips_later_directories(self):
+        old = self.clock() - timedelta(days=1)
+        owned = "Series/01/Owned.2001.mkv"
+        episode = "Series/01/Stable.2002.mkv"
+        trailer = "Series/01/Stable.2002-trailer.mp4"
+        direct = "Explicit/Explicit.2003.xyz"
+        for path in (
+            owned,
+            "Series/01/Owned.2001-trailer.mp4",
+            episode,
+            trailer,
+            direct,
+            "Explicit/Unselected.2004.mkv",
+            "Series/02/Later.2005.mkv",
+        ):
+            self.media(path, modified_at=old)
+        self.media("Series/01/Fresh.2006.mkv", modified_at=self.clock())
+        for index in range(210):
+            self.media(f"Series/03/Season{index:03d}/MustNotRead.2007.mkv", modified_at=old)
+
+        def document_at(limit):
+            document = self.document(attachments=True)
+            document["automation"]["maximumFilesPerRun"] = limit
+            document["resourceLibraries"][0]["stability"] = {
+                "minimumAgeSeconds": 60,
+                "modifiedThresholdSeconds": 0,
+                "stableSizeDurationSeconds": 0,
+            }
+            document["resourceLibraries"][0]["excludeRules"] = [
+                {"kind": "glob", "pattern": "Series/*"}
+            ]
+            return document
+
+        provider = SyntheticMetadataProvider(
+            (MediaCandidate("tmdb", "201", MediaType.MOVIE, "Stable", year=2002),)
+        )
+        with self.journey(
+            task_scheduling=True, budgets=DiscoveryBudgets(page_limit=1), provider=provider
+        ) as value:
+            self.publish_policy(value, document=document_at(3))
+            pinned = value.configuration
+            status, first = self._admit(value, [owned])
+            self.assertEqual(202, status, first)
+            self._drive(value, first["organizeTaskId"])
+            status, admitted = self._admit(value, ["Series", direct])
+            self.assertEqual(202, status, admitted)
+            self.publish_policy(value, document=document_at(1))
+            current = value.configuration
+
+            def pinned_runtime(snapshot_id, digest):
+                return pinned if snapshot_id == pinned.configuration_snapshot_id else current
+
+            for service in (value.discovery, value.previews, value.intents):
+                service._runtime_resolver = pinned_runtime
+
+            value.source.reads.clear()
+            discovery = self._drive(value, admitted["organizeTaskId"])
+            summary = self._projection(value, discovery.discovery_id)
+            self.assertEqual("completed", summary["status"], summary)
+            self.assertEqual(3, discovery.budgets.max_primary_sources)
+            self.assertFalse(summary["progress"]["incomplete"], summary)
+            self.assertEqual(
+                [direct, episode, "Series/02/Later.2005.mkv"],
+                [source["path"] for source in summary["sources"]],
+            )
+            self.assertEqual(1, summary["progress"]["unstableEntries"])
+            self.assertIn("source_already_organizing", str(summary["progress"]))
+            self.assertIn("primary_batch_full", str(summary["progress"]))
+            pages = [path for operation, path in value.source.reads if operation == "list_page"]
+            self.assertEqual(5, pages.count("Series/01"))
+            self.assertEqual({"Explicit", "Series", "Series/01", "Series/02"}, set(pages))
+            status, preview = self.request(
+                value, f"/api/operations/organize/previews/{summary['previewId']}"
+            )
+            self.assertEqual(200, status, preview)
+            self.assertIn(trailer, str(preview))
+            self.assertEqual([], value.source.mutations)
+            self.assertEqual([], value.target.mutations)
+
+    def test_manual_quota_does_not_hide_an_unreadable_continuation_page(self):
+        for path in ("Series/01/One.2001.mkv", "Series/01/One.2001.zh.srt"):
+            self.media(path)
+        document = self.document(attachments=True)
+        document["automation"]["maximumFilesPerRun"] = 1
+        with self.journey(task_scheduling=True, budgets=DiscoveryBudgets(page_limit=1)) as value:
+            self.publish_policy(value, document=document)
+            status, admitted = self._admit(value, ["Series"])
+            self.assertEqual(202, status, admitted)
+            listing = value.source.list_page
+
+            def fail_continuation(path, *, limit, cursor=None):
+                if path == "Series/01" and cursor is not None:
+                    raise StorageError(
+                        StorageErrorCode.PERMISSION_DENIED, "list_page", path, "test read failure"
+                    )
+                return listing(path, limit=limit, cursor=cursor)
+
+            with mock.patch.object(value.source, "list_page", side_effect=fail_continuation):
+                discovery = self._drive(value, admitted["organizeTaskId"])
+            summary = self._projection(value, discovery.discovery_id)
+            self.assertEqual("failed", summary["status"], summary)
+            self.assertEqual("read_failure", summary["progress"]["incompleteReason"], summary)
+            self.assertIn("Series/01", str(summary["progress"]))
+            self.assertIsNone(summary["previewId"])
+            self.assertNotIn("primary_batch_full", str(summary["progress"]))
+            self.assertEqual([], value.source.mutations)
+            self.assertEqual([], value.target.mutations)
+
+    def test_manual_quota_does_not_hide_a_timeout_after_the_final_page(self):
+        self.media("Series/01/One.2001.mkv")
+        self.media("Series/02/Later.2002.mkv")
+        document = self.document()
+        document["automation"]["maximumFilesPerRun"] = 1
+        with self.journey(
+            task_scheduling=True, budgets=DiscoveryBudgets(max_active_seconds=1.0)
+        ) as value:
+            self.publish_policy(value, document=document)
+            status, admitted = self._admit(value, ["Series"])
+            self.assertEqual(202, status, admitted)
+            listing = value.source.list_page
+            elapsed = 0.0
+
+            def slow_parent(path, *, limit, cursor=None):
+                nonlocal elapsed
+                page = listing(path, limit=limit, cursor=cursor)
+                if path == "Series/01":
+                    elapsed = 2.0
+                return page
+
+            value.discovery._walk._monotonic = lambda: elapsed
+            with mock.patch.object(value.source, "list_page", side_effect=slow_parent):
+                discovery = self._drive(value, admitted["organizeTaskId"])
+            summary = self._projection(value, discovery.discovery_id)
+            self.assertEqual("failed", summary["organizeFlow"]["status"], summary)
+            self.assertEqual("time_limit", summary["progress"]["materialRefusal"], summary)
+            self.assertIsNone(summary["previewId"])
+            self.assertNotIn("primary_batch_full", str(summary["progress"]))
+            self.assertNotIn(("list_page", "Series/02"), value.source.reads)
+            self.assertEqual([], value.source.mutations)
+            self.assertEqual([], value.target.mutations)
+
+    def test_manual_quota_rechecks_after_a_source_is_atomically_reserved(self):
+        owned = "Series/01/One.2001.mkv"
+        sibling = "Series/02/Two.2002.mkv"
+        self.media(owned)
+        self.media(sibling)
+        document = self.document()
+        document["automation"]["maximumFilesPerRun"] = 1
+        with self.journey(task_scheduling=True) as value:
+            self.publish_policy(value, document=document)
+            status, admitted = self._admit(value, ["Series"])
+            self.assertEqual(202, status, admitted)
+            publish = value.repository.record_media_discovery_progress
+            raced = False
+
+            def reserve_before_publish(discovery, **kwargs):
+                nonlocal raced
+                if not raced and discovery.status.value == "completed":
+                    raced = True
+                    status, second = self._admit(value, [owned])
+                    self.assertEqual(202, status, second)
+                return publish(discovery, **kwargs)
+
+            with mock.patch.object(
+                value.repository,
+                "record_media_discovery_progress",
+                side_effect=reserve_before_publish,
+            ):
+                discovery = self._drive(value, admitted["organizeTaskId"])
+            summary = self._projection(value, discovery.discovery_id)
+            self.assertTrue(raced)
+            self.assertEqual("completed", summary["status"], summary)
+            self.assertEqual([sibling], [source["path"] for source in summary["sources"]])
+            self.assertIn("source_already_organizing", str(summary["progress"]))
+            self.assertIsNotNone(summary["previewId"])
             self.assertEqual([], value.source.mutations)
             self.assertEqual([], value.target.mutations)
 
