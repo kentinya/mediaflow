@@ -10,6 +10,7 @@
  */
 
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { QueryClient } from "@tanstack/react-query";
 import {
   act,
   cleanup,
@@ -26,6 +27,7 @@ import {
 } from "../../../shared/ui/card-opening";
 import { principalIdStorageSegment } from "../../../shared/auth/principal-identity";
 import { renderApp } from "../../../../tests/utils";
+import { RUN_PAGE_LIMIT, runInventoryRangeOptions } from "../tasks/run-query";
 
 const TOKEN = "automation-list-run-once-token";
 const PRINCIPAL = "list-operator";
@@ -331,9 +333,19 @@ function baseResponder(list = listDocument()) {
 
 async function renderConnected() {
   authStore.setToken(TOKEN);
-  const { router } = renderApp("/operations/automation");
+  const { router, queryClient } = renderApp("/operations/automation");
   const table = await screen.findByRole("table", { name: "自动化任务" });
-  return { table: within(table), router };
+  return { table: within(table), router, queryClient };
+}
+
+function cacheTaskCenterList(queryClient: QueryClient) {
+  const { queryKey } = runInventoryRangeOptions(TOKEN, {
+    view: null,
+    limit: RUN_PAGE_LIMIT,
+    cursor: null,
+  });
+  queryClient.setQueryData(queryKey, { pages: [], pageParams: [] });
+  return () => queryClient.getQueryState(queryKey)?.isInvalidated;
 }
 
 function row(table: ReturnType<typeof within>) {
@@ -558,11 +570,13 @@ describe("Automation list Run once", () => {
       }
       return baseResponder()(call);
     });
-    const { table } = await renderConnected();
+    const { table, queryClient } = await renderConnected();
+    const inventoryInvalidated = cacheTaskCenterList(queryClient);
     await confirmRunOnce(user, within(row(table)));
     expect(
       await screen.findByText("运行服务暂不可用，本次提交未受理。"),
     ).toBeVisible();
+    expect(inventoryInvalidated()).toBe(false);
     expect(calls.some((call) => call.url.includes("/run-once?"))).toBe(false);
   });
 
@@ -578,9 +592,11 @@ describe("Automation list Run once", () => {
         return jsonResponse(runOnceDocument("task-verified"));
       return baseResponder()(call);
     });
-    const { table } = await renderConnected();
+    const { table, queryClient } = await renderConnected();
+    const inventoryInvalidated = cacheTaskCenterList(queryClient);
     await confirmRunOnce(user, within(row(table)));
     expect(await screen.findByText("已受理", { exact: true })).toBeVisible();
+    expect(inventoryInvalidated()).toBe(true);
     const request = writeCalls(calls)[0]?.body?.admissionRequestId;
     expect(request).toEqual(expect.any(String));
     const reads = calls.filter(

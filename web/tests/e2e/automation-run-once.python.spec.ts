@@ -338,6 +338,13 @@ async function runOnceFromList(
   name = "Harness run once",
 ): Promise<string> {
   await openAutomationList(page);
+  return submitRunOnceFromList(page, name);
+}
+
+async function submitRunOnceFromList(
+  page: Page,
+  name = "Harness run once",
+): Promise<string> {
   const row = definitionRow(page, name);
   const admission = page.waitForResponse(
     (response) =>
@@ -369,17 +376,22 @@ test.beforeEach(async ({ page }) => {
   await page.request.post("/__harness__/restore-source-media");
 });
 
-test("Task Center keeps real Run once progress readable before the total is known", async ({
+test("Task Center shows a new Run once on return without waiting for polling and keeps progress readable", async ({
   page,
 }, testInfo) => {
   await publishRunOnceDefinition(page, { sourceScope: "电影" });
-  const taskId = await runOnceFromList(page);
+  await connectOn(page, "/operations");
+  const inventory = page.getByRole("table", { name: "运行清单" });
+  await expect(inventory).toBeVisible();
+  await expect(inventory).not.toHaveAttribute("aria-busy", "true");
+  await page.getByRole("link", { name: "Automation", exact: true }).click();
+  const taskId = await submitRunOnceFromList(page);
   await page.getByRole("link", { name: "任务中心", exact: true }).click();
   const task = page.locator(`#mf-task-center-run-${taskId}`);
   const row = page.getByRole("row").filter({ has: task });
   await expect(
     row.getByRole("cell", { name: "等待开始" }).getByText("—"),
-  ).toBeVisible();
+  ).toBeVisible({ timeout: 3_000 });
 
   const worker = page.request.post(
     `/__harness__/run-automation-run-once-worker?discoveryId=${taskId}&observeProgress=1`,

@@ -3,10 +3,7 @@ import { isRulesPolicyFamily } from "../entities/rules/rules-workspace";
 import type { WorkspaceReloadPresentation } from "../shared/ui/workspace-reload";
 import type { PrepareWorkspaceDestination } from "../shared/navigation/prepared-entry";
 import { notificationTabEntryState } from "../features/operations/notifications/notification-tab-entry";
-import {
-  RUN_PAGE_LIMIT,
-  runInventoryRangeOptions,
-} from "../features/operations/tasks/run-query";
+import { prepareTaskCenterEntry } from "../features/operations/tasks/task-center-entry-read";
 import { notificationListQueryOptions } from "../features/operations/notifications/notification-query";
 import {
   nextSidebarReadId,
@@ -140,14 +137,7 @@ export function workspaceEntryRead(
       : { entryState, read: () => client.fetchInfiniteQuery(options) };
   }
   if (path === "/operations") {
-    const options = runInventoryRangeOptions(token, {
-      view: null,
-      limit: RUN_PAGE_LIMIT,
-      cursor: null,
-    });
-    return client.getQueryData(options.queryKey) !== undefined
-      ? undefined
-      : { read: () => client.fetchInfiniteQuery(options) };
+    return prepareTaskCenterEntry(client, token, generation);
   }
   if (path === "/operations/notifications") {
     const options = notificationListQueryOptions(token);

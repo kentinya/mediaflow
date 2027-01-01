@@ -964,6 +964,121 @@ test("[PATCH-20261215-1] [Task60.4] short menus and the automation form use the 
   await page.emulateMedia({ forcedColors: "none" });
 });
 
+test("Task Center revisits read immediately without hiding the cached tasks", async ({
+  page,
+  request,
+}, testInfo) => {
+  await connect(page);
+  await openSidebarLink(page, "任务中心");
+  const rows = page.locator('[id^="mf-task-center-run-"]');
+  await expect(rows.first()).toBeVisible();
+  const listRead = (url: URL) => url.pathname === "/api/operations/runs";
+
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    const previousIds = await rows.evaluateAll((items) =>
+      items.map((item) => item.id),
+    );
+    expect(previousIds.length).toBeGreaterThan(0);
+    await openSidebarLink(page, "Explore");
+    await expect(page.getByRole("region", { name: "探索" })).toBeVisible();
+    const admitted = await request.post(
+      `${BASE}/__harness__/seed-queued-task?scope=TaskCenter/Revisit-${width}`,
+    );
+    expect(admitted.ok()).toBe(true);
+    const { taskId } = (await admitted.json()) as { readonly taskId: string };
+    const newRow = page.locator(`#mf-task-center-run-${taskId}`);
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await page.route(
+      listRead,
+      async (route) => {
+        await held;
+        await route.continue();
+      },
+      { times: 1 },
+    );
+    const firstRead = page.waitForRequest(
+      (req) => listRead(new URL(req.url())),
+      {
+        timeout: 3_000,
+      },
+    );
+    try {
+      // Back restores the original cold sidebar entry; the next visit uses
+      // the sidebar again. Neither visit follows a Run once submission.
+      if (width === 1440) await page.goBack();
+      else await openSidebarLink(page, "任务中心");
+      await firstRead;
+      await expect(page).toHaveURL(/\/operations$/);
+      await expect(rows.first()).toBeVisible();
+      await expect(newRow).toHaveCount(0);
+      await page.waitForTimeout(300);
+      expect(
+        await rows.evaluateAll((items) => items.map((item) => item.id)),
+      ).toEqual(previousIds);
+      await expect(
+        page.locator(
+          '[data-initial-read="pending"], .mf-workspace-read-skeleton',
+        ),
+      ).toHaveCount(0);
+      await page.screenshot({
+        path: testInfo.outputPath(`revisit-reading-${width}.png`),
+      });
+    } finally {
+      release();
+    }
+    await expect(newRow).toBeVisible();
+  }
+});
+
+test("Task Center revisits refresh Attention and honor a refused read", async ({
+  page,
+  request,
+}) => {
+  await request.post(`${BASE}/__harness__/seed-task-center-problems`);
+  await connect(page);
+  await openSidebarLink(page, "任务中心");
+  await page.getByRole("button", { name: "需要处理", exact: true }).click();
+  const files = page.locator("[data-problem-file-row]");
+  await expect(files.first()).toBeVisible();
+  await openSidebarLink(page, "Explore");
+  await expect(page.getByRole("region", { name: "探索" })).toBeVisible();
+
+  const problemRead = (url: URL) =>
+    url.pathname === "/api/operations/problem-items";
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(
+    problemRead,
+    async (route) => {
+      await held;
+      await route.fulfill({
+        status: 403,
+        json: { error: { code: "forbidden" } },
+      });
+    },
+    { times: 1 },
+  );
+  const reread = page.waitForRequest((req) => problemRead(new URL(req.url())), {
+    timeout: 3_000,
+  });
+  try {
+    await page.goBack();
+    await reread;
+    await expect(files.first()).toBeVisible();
+    await expect(page.locator('[data-initial-read="pending"]')).toHaveCount(0);
+  } finally {
+    release();
+  }
+  await expect(page.getByRole("heading", { name: "Forbidden" })).toBeVisible();
+  await expect(files).toHaveCount(0);
+});
+
 test("explicit Tasks refresh keeps its label overlaid and its width stable", async ({
   page,
 }, testInfo) => {

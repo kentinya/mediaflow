@@ -61,6 +61,7 @@ import {
   taskCenterViewSearch,
 } from "./task-center-list-location";
 import { canShowRetainedRange } from "./task-center-range";
+import { usePreparedTaskCenterEntry } from "./task-center-entry-read";
 import {
   EMPTY_RUN_CONTROL_SESSION,
   type RunControlSession,
@@ -147,20 +148,23 @@ export function OperationsLanding() {
     }
   }, [navigate, rawSearch, returnContext, searchParams]);
 
-  const query = useInfiniteQuery(
-    runInventoryRangeOptions(token, {
+  const preparedEntry = usePreparedTaskCenterEntry();
+  const query = useInfiniteQuery({
+    ...runInventoryRangeOptions(token, {
       view: view === "all" ? null : view,
       limit: RUN_PAGE_LIMIT,
       cursor: problemSurface ? null : cursor,
     }),
-  );
-  const problemQuery = useInfiniteQuery(
-    runProblemFilesRangeOptions(
+    refetchOnMount: problemSurface ? true : preparedEntry ? false : "always",
+  });
+  const problemQuery = useInfiniteQuery({
+    ...runProblemFilesRangeOptions(
       token,
       { limit: RUN_PAGE_LIMIT, cursor: problemPage.cursor },
       problemSurface,
     ),
-  );
+    refetchOnMount: "always",
+  });
   const manualPaging = typeof IntersectionObserver !== "function";
   const listSearch = (runId?: string) =>
     taskCenterListSearch(listLocation, runId);

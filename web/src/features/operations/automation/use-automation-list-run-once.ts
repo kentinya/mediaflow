@@ -1,3 +1,4 @@
+import { useQueryClient } from "@tanstack/react-query";
 import {
   useCallback,
   useEffect,
@@ -12,6 +13,7 @@ import {
   reconcileAutomationRunOnce,
 } from "../../../shared/api/automation-run-once-api";
 import type { CommandSubmission } from "../../../shared/ui/command-submission";
+import { runInventoryQueryKey } from "../tasks/run-query";
 import type { AutomationTab } from "./AutomationInventory";
 import type { AutomationRunOnceConfirmDialog } from "./AutomationRunOnceConfirmDialog";
 import {
@@ -112,6 +114,7 @@ export function useAutomationListRunOnce({
   showLifecycleFeedback,
   returnToSignIn,
 }: AutomationListRunOnceOptions) {
+  const queryClient = useQueryClient();
   const [runOnceSource, setRunOnceSource] =
     useState<AutomationDefinitionModel | null>(null);
   const runOnceReadStarted = useRef(false);
@@ -369,6 +372,11 @@ export function useAutomationListRunOnce({
           return read.ok ? (read.model?.taskId ?? null) : null;
         },
         onConfirmed: (settlement) => {
+          if (settlement.kind === "verified" || settlement.result.ok) {
+            void queryClient.invalidateQueries({
+              queryKey: [runInventoryQueryKey],
+            });
+          }
           if (settlement.kind === "reply") {
             const result = settlement.result;
             if (
