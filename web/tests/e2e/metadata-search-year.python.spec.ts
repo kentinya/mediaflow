@@ -7,6 +7,7 @@ import {
 } from "@playwright/test";
 import { findAttentionEntry } from "./task-center-problems";
 import { accountForToken, submitSignIn } from "./auth";
+import { openOrganizingSource } from "./organizing-source";
 
 /**
  * PATCH-20261111-1 real-Python browser proof: both Web entries of the
@@ -66,12 +67,7 @@ test("Files verifies a directory work without treating a numeric filename as an 
   await clearProbeCalls(request);
   await connect(page);
   const commands = recordCommands(page);
-  const filesLink = page.getByRole("link", { name: "Files", exact: true });
-  await filesLink.click();
-  await page
-    .getByRole("button", { name: /source/ })
-    .first()
-    .click();
+  await openOrganizingSource(page);
   await page.getByRole("checkbox", { name: `选择 ${root}` }).check();
   await page.getByRole("button", { name: "批量整理" }).click();
   await expect(page).toHaveURL(/organizeDiscovery=/);
@@ -228,8 +224,7 @@ test("Files accepts a bracketed bilingual title and asks for a missing work titl
   await clearProbeCalls(request);
   await connect(page);
   const commands = recordCommands(page);
-  await page.getByRole("link", { name: "Files", exact: true }).click();
-  await page.getByRole("button", { name: /剧集标题测试/ }).click();
+  await openOrganizingSource(page, "剧集标题测试");
   for (const filename of [ready, missing]) {
     await page.getByRole("checkbox", { name: `选择 ${filename}` }).check();
   }
