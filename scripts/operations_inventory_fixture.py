@@ -301,6 +301,22 @@ _BILINGUAL_IDS = {work.provider_id for work in _BILINGUAL_WORKS}
 
 _NUMERIC_EPISODE_WORK = MediaCandidate("tmdb", "112217", MediaType.TV, "棋魂", year=2020)
 _TAGGED_EPISODE_WORK = MediaCandidate("tmdb", "286160", MediaType.TV, "美顺与长生", year=2025)
+_DIRECTORY_WORKS = (
+    MediaCandidate("tmdb", "851", MediaType.TV, "红色", year=2014),
+    MediaCandidate("tmdb", "852", MediaType.TV, "归途", year=2017),
+    MediaCandidate("tmdb", "852", MediaType.MOVIE, "归途", year=2017),
+    MediaCandidate("tmdb", "853", MediaType.MOVIE, "1917", year=2019),
+    MediaCandidate("tmdb", "854", MediaType.MOVIE, "2001 太空漫游", year=1968),
+)
+DIRECTORY_WORK_FILES = {
+    "DirectoryWorks/剧集/02红色2014.[4Kx264]【242.62GB】豆瓣9.2[hongse]/22.mp4": "红色",
+    "DirectoryWorks/剧集/02红色2014.[4Kx264]【242.62GB】豆瓣9.2[hongse]/35高码.mp4": "红色",
+    "DirectoryWorks/剧集/归途 (2017)/22.mp4": "归途",
+    "DirectoryWorks/归途 (2017)/Extras/35高码.mp4": "归途",
+    "DirectoryWorks/1917 (2019)/独立作品.2019.mp4": "1917",
+    "DirectoryWorks/无关作品 (2024)/1917 (2019).mp4": "1917",
+    "DirectoryWorks/无关作品 (2024)/2001 太空漫游 (1968).mp4": "2001",
+}
 
 
 class _SeasonProbeMetadataProvider(_YearSensitiveMetadataProvider):
@@ -323,6 +339,7 @@ class _SeasonProbeMetadataProvider(_YearSensitiveMetadataProvider):
                 *_EPISODE_PROBE_CANDIDATES.values(),
                 _NUMERIC_EPISODE_WORK,
                 _TAGGED_EPISODE_WORK,
+                *_DIRECTORY_WORKS,
                 MediaCandidate("tmdb", "842", MediaType.MOVIE, "数字电影", year=2020),
             ),
             episodes=episodes,
@@ -356,7 +373,26 @@ class _SeasonProbeMetadataProvider(_YearSensitiveMetadataProvider):
         )
         return _BILINGUAL_QUERIES[title] if media_type == "tv" else ()
 
+    def _directory_work_search(self, media_type, query):
+        title = getattr(query, "title_candidate", getattr(query, "title", query))
+        if title not in {candidate.title for candidate in _DIRECTORY_WORKS} | {"独立作品"}:
+            return None
+        year = getattr(query, "year", None)
+        self.search_calls.append({"mediaType": media_type, "title": title, "year": year})
+        if title == "独立作品" and media_type == "movie":
+            return (_DIRECTORY_WORKS[3],)
+        return tuple(
+            candidate
+            for candidate in _DIRECTORY_WORKS
+            if candidate.title == title
+            and candidate.media_type.value == media_type
+            and (year is None or candidate.year == year)
+        )
+
     def search_movie(self, query, policy=None, **kwargs):
+        probe = self._directory_work_search("movie", query)
+        if probe is not None:
+            return probe
         probe = self._bilingual_probe_search("movie", query)
         if probe is not None:
             return probe
@@ -364,6 +400,9 @@ class _SeasonProbeMetadataProvider(_YearSensitiveMetadataProvider):
         return probe if probe is not None else super().search_movie(query, policy, **kwargs)
 
     def search_tv(self, query, policy=None, **kwargs):
+        probe = self._directory_work_search("tv", query)
+        if probe is not None:
+            return probe
         title = getattr(query, "title_candidate", getattr(query, "title", query))
         if title in ("Source", ""):
             self.search_calls.append(
@@ -641,6 +680,11 @@ def build_managed_state(
         source_file = total_root / name
         source_file.write_bytes(b"tagged episode total fixture")
         os.utime(source_file, (old_time, old_time))
+    for relative_path in DIRECTORY_WORK_FILES:
+        fixture_file = source_root / relative_path
+        fixture_file.parent.mkdir(parents=True, exist_ok=True)
+        fixture_file.write_bytes(b"directory work synthetic media")
+        os.utime(fixture_file, (old_time, old_time))
     (dialog_root / "DialogPrepAction.2026.mkv").write_bytes(
         b"slice53 preparation analysis action synthetic media"
     )
@@ -1138,9 +1182,11 @@ def build_managed_state(
                     "score": 100,
                     "stopOnMatch": True,
                     "condition": {
-                        "field": "path",
-                        "operator": "contains",
-                        "value": "/EpisodeProbe/",
+                        "operator": "or",
+                        "children": [
+                            {"field": "path", "operator": "contains", "value": "/EpisodeProbe/"},
+                            {"field": "path", "operator": "contains", "value": "/DirectoryWorks/"},
+                        ],
                     },
                 }
             ],

@@ -10,7 +10,11 @@ from mediaflow.application.classification import (
     ClassificationPolicyRegistry,
     ClassificationPreviewService,
 )
-from mediaflow.application.media_parser import MediaParserService, tagged_tv_directory
+from mediaflow.application.media_parser import (
+    MediaParserService,
+    tagged_tv_directory,
+    usable_work_title,
+)
 from mediaflow.application.metadata import (
     CandidateMatcher,
     MetadataIdentificationService,
@@ -752,16 +756,11 @@ class StrategyTestRunner:
                 resource_root is not None
                 and metadata_policy.provider_id == "tmdb"
                 and (
-                    not parsed.title_candidate
-                    or (
-                        inferred_lookup_media_type(metadata_policy, parsed) is MediaType.TV
-                        and parsed.title_candidate.isdecimal()
-                        and parsed.title_candidate == PurePosixPath(context.filename).stem
-                        and not any(
-                            evidence.field == "title_candidate"
-                            and evidence.source is EvidenceSource.NFO
-                            for evidence in parsed.evidence
-                        )
+                    not usable_work_title(parsed.title_candidate, year=parsed.year)
+                    and not any(
+                        evidence.field == "title_candidate"
+                        and evidence.source is EvidenceSource.NFO
+                        for evidence in parsed.evidence
                     )
                 )
             ):
@@ -781,6 +780,19 @@ class StrategyTestRunner:
         naming_error_code = None
         if (show_naming or show_plan) and resolved and metadata and metadata.identity:
             try:
+                if (
+                    (live_metadata or durable_identity is not None)
+                    and metadata_policy.query_type is MediaQueryType.AUTO
+                    and parsed.title_from_directory
+                    and metadata.identity.media_type is MediaType.TV
+                    and not metadata.identity.episodes
+                ):
+                    # A work-only match is not an executable episode even if the
+                    # selected template does not refer to a season or episode.
+                    raise NamingError(
+                        NamingErrorCode.MISSING_EPISODE_FIELDS,
+                        f"已匹配剧集《{metadata.identity.title[:100]}》，季号和集号缺失或未核实。",
+                    )
                 naming = NamingPreviewService(self._naming_policies).preview(
                     NamingContext(
                         recognition.recognition_type_id,

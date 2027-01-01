@@ -27,7 +27,7 @@ from mediaflow.domain.metadata import (
     MetadataProvider,
     ScoreComponent,
 )
-from mediaflow.domain.parser import EvidenceSource, ParseResult
+from mediaflow.domain.parser import EvidenceSource, NfoMediaType, ParseResult, ParseWarningCode
 from mediaflow.domain.recognition import RecognitionResult
 
 
@@ -465,6 +465,27 @@ class MetadataIdentificationService:
                     query=parsed.title_candidate,
                     lookup_media_type=media_type,
                 )
+            if (
+                policy.provider_id == "tmdb"
+                and policy.query_type is MediaQueryType.AUTO
+                and media_type_override is None
+                and not manual_search
+                and parsed.title_from_directory
+                and parsed.nfo_media_type is None
+                and parsed.season is None
+                and not parsed.episodes
+            ):
+                # A work-title guess is not evidence for either catalog.
+                media_type = None
+                return self._identify_directory_work(
+                    recognition,
+                    parsed,
+                    policy,
+                    provider,
+                    force_refresh,
+                    consume_request,
+                    can_fetch_details=policy.max_provider_requests >= 3,
+                )
             effective_policy = (
                 replace(
                     policy,
@@ -490,6 +511,36 @@ class MetadataIdentificationService:
                 search_year if manual_search else None if required_season else parsed.year
             )
             scoring_parsed = replace(parsed, year=search_year) if manual_search else parsed
+            if (
+                not manual_search
+                and parsed.nfo_media_type is None
+                and any(
+                    warning.code is ParseWarningCode.CONFLICTING_TITLE
+                    for warning in parsed.warnings
+                )
+            ):
+                # Keep conflicting directory titles in diagnostics, not as aliases
+                # that can make the wrong work win a search for a reliable filename.
+                directory_titles = {
+                    item.value
+                    for item in parsed.evidence
+                    if item.field == "title_candidate"
+                    and item.source is EvidenceSource.PARENT_DIRECTORY
+                }
+                scoring_parsed = replace(
+                    scoring_parsed,
+                    alternative_title_candidates=tuple(
+                        title
+                        for title in parsed.alternative_title_candidates
+                        if title not in directory_titles
+                    ),
+                    evidence=tuple(
+                        item
+                        for item in parsed.evidence
+                        if item.field != "title_candidate"
+                        or item.source is not EvidenceSource.PARENT_DIRECTORY
+                    ),
+                )
             search = provider.search_tv if media_type is MediaType.TV else provider.search_movie
 
             def search_title(title: str) -> tuple[MediaCandidate, ...]:
@@ -702,6 +753,134 @@ class MetadataIdentificationService:
                 error=error,
                 lookup_media_type=media_type,
             )
+
+    def _identify_directory_work(
+        self,
+        recognition: RecognitionResult,
+        parsed: ParseResult,
+        policy: MetadataPolicy,
+        provider: MetadataProvider,
+        force_refresh: bool,
+        consume_request: Callable[[], None],
+        *,
+        can_fetch_details: bool,
+    ) -> MetadataIdentificationResult:
+        # Score only the directory query, not the weak filename kept in diagnostics.
+        query = replace(parsed, alternative_title_candidates=())
+        candidates = ()
+        for media_type, search in (
+            (MediaType.MOVIE, provider.search_movie),
+            (MediaType.TV, provider.search_tv),
+        ):
+            consume_request()
+            found = tuple(search(query, policy, force_refresh=force_refresh))
+            candidates += _merge_search_candidates(found, (), media_type, translated=False)[
+                : policy.max_candidates
+            ]
+        ranked = self._matcher._rank(query, candidates, year_evidence_only=False)
+        review = tuple(
+            score
+            for score in ranked
+            if score.exact_title or score.total_score >= policy.confirmation_threshold
+        )
+        if not review:
+            return MetadataIdentificationResult(
+                MetadataIdentificationStatus.NOT_FOUND,
+                recognition.recognition_type,
+                match=CandidateMatchResult(
+                    CandidateMatchStatus.NOT_FOUND,
+                    reasons=("目录标题在电影和剧集目录中均未找到可信作品。",),
+                ),
+                query=query.title_candidate,
+            )
+        best = review[0]
+        competing = tuple(
+            score
+            for score in review[1:]
+            if score.exact_year
+            or (score.exact_title and score.candidate.year is None)
+            or best.total_score - score.total_score < policy.minimum_score_gap
+        )
+        other_type = next(
+            (
+                score
+                for score in competing
+                if score.candidate.media_type is not best.candidate.media_type
+            ),
+            None,
+        )
+        if other_type is not None:
+            # Keep both types visible even if one catalog fills the review's bounded list.
+            review = (best, other_type, *(score for score in review[1:] if score is not other_type))
+        if (
+            competing
+            or not (best.exact_title and best.exact_year)
+            or best.total_score < policy.automatic_threshold
+            or not can_fetch_details
+        ):
+            return MetadataIdentificationResult(
+                MetadataIdentificationStatus.AMBIGUOUS
+                if competing
+                else MetadataIdentificationStatus.NEED_CONFIRM,
+                recognition.recognition_type,
+                match=CandidateMatchResult(
+                    CandidateMatchStatus.AMBIGUOUS
+                    if competing
+                    else CandidateMatchStatus.NEED_CONFIRM,
+                    best.candidate,
+                    best.total_score,
+                    review,
+                    ("请核对目录标题对应的作品和媒体类型。",),
+                ),
+                query=query.title_candidate,
+            )
+        selected = best.candidate
+        consume_request()
+        get = provider.get_tv if selected.media_type is MediaType.TV else provider.get_movie
+        identity = get(selected.provider_id, policy, force_refresh=force_refresh)
+        if (
+            identity.provider != selected.provider
+            or identity.provider_id != selected.provider_id
+            or identity.media_type is not selected.media_type
+            or identity.year != query.year
+            or not _matches_work_titles(identity, (query.title_candidate,))
+        ):
+            return MetadataIdentificationResult(
+                MetadataIdentificationStatus.NEED_CONFIRM,
+                recognition.recognition_type,
+                match=CandidateMatchResult(
+                    CandidateMatchStatus.NEED_CONFIRM,
+                    selected,
+                    best.total_score,
+                    review,
+                    ("作品详情未核实目录中的标题、年份和类型，请核对候选。",),
+                ),
+                query=query.title_candidate,
+            )
+        if selected.media_type is MediaType.TV:
+            identity = self._verify_episodes(
+                provider, identity, query, policy, force_refresh, consume_request
+            ).identity
+        return MetadataIdentificationResult(
+            MetadataIdentificationStatus.MATCHED,
+            recognition.recognition_type,
+            replace(
+                identity,
+                regional_release_date=selected.regional_release_date,
+                confidence=best.total_score,
+                matched_by="candidate_matcher",
+                recognition_type_id=recognition.recognition_type_id,
+            ),
+            CandidateMatchResult(
+                CandidateMatchStatus.MATCHED,
+                selected,
+                best.total_score,
+                review,
+                ("电影与剧集查询已核对；作品标题和年份一致。",),
+            ),
+            query.title_candidate,
+            lookup_media_type=selected.media_type,
+        )
 
     def _resolve_provider(self, provider_id: str) -> MetadataProvider:
         try:
@@ -1588,6 +1767,11 @@ def _expected_media_type(policy: MetadataPolicy) -> MediaType | None:
 
 
 def inferred_lookup_media_type(policy: MetadataPolicy, parsed: ParseResult) -> MediaType:
+    if policy.query_type is MediaQueryType.AUTO and parsed.title_from_directory:
+        if parsed.nfo_media_type is NfoMediaType.MOVIE:
+            return MediaType.MOVIE
+        if parsed.nfo_media_type in {NfoMediaType.TVSHOW, NfoMediaType.EPISODE}:
+            return MediaType.TV
     return _expected_media_type(policy) or (
         MediaType.TV if parsed.season is not None or parsed.episodes else MediaType.MOVIE
     )

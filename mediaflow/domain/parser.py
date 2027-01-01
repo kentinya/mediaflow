@@ -147,6 +147,14 @@ class ParseResult:
     external_id_candidates: tuple[tuple[str, str], ...] = field(default_factory=tuple)
     nfo_path: str | None = None
 
+    @property
+    def title_from_directory(self) -> bool:
+        return {
+            item.source
+            for item in self.evidence
+            if item.field == "title_candidate" and item.value == self.title_candidate
+        } == {EvidenceSource.PARENT_DIRECTORY}
+
     def __post_init__(self) -> None:
         if self.audio_codec_tag is None and self.audio_tag is not None:
             object.__setattr__(self, "audio_codec_tag", self.audio_tag)

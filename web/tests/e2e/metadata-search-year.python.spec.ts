@@ -34,6 +34,187 @@ const PROBE_FILE = "DialogYear.2025.mkv";
 const SEASON_PROBE_TITLE = "黑袍纠察队";
 const SEASON_PROBE_FILE = `${SEASON_PROBE_TITLE}.2024.S04E01.mkv`;
 
+test("Files verifies a directory work without treating a numeric filename as an episode", async ({
+  page,
+  request,
+}, testInfo) => {
+  const root = "DirectoryWorks";
+  const sorted = "剧集/02红色2014.[4Kx264]【242.62GB】豆瓣9.2[hongse]";
+  const ambiguous = "剧集/归途 (2017)/22.mp4";
+  const extras = "归途 (2017)/Extras/35高码.mp4";
+  const conflicting = "1917 (2019)/独立作品.2019.mp4";
+  const films = [
+    { title: "1917", year: 2019 },
+    { title: "2001 太空漫游", year: 1968 },
+  ];
+  const files = [
+    `${sorted}/22.mp4`,
+    `${sorted}/35高码.mp4`,
+    ambiguous,
+    extras,
+    conflicting,
+    ...films.map(({ title, year }) => `无关作品 (2024)/${title} (${year}).mp4`),
+  ];
+  const sourceState = async (file: string) =>
+    adminGet(
+      request,
+      `/__harness__/manual-file-state?file=${encodeURIComponent(`${root}/${file}`)}`,
+    );
+  expect(
+    (await request.post(`${BASE}/__harness__/register-manual-worker`)).ok(),
+  ).toBe(true);
+  await clearProbeCalls(request);
+  await connect(page);
+  const commands = recordCommands(page);
+  const filesLink = page.getByRole("link", { name: "Files", exact: true });
+  await filesLink.click();
+  await page
+    .getByRole("button", { name: /source/ })
+    .first()
+    .click();
+  await page.getByRole("checkbox", { name: `选择 ${root}` }).check();
+  await page.getByRole("button", { name: "批量整理" }).click();
+  await expect(page).toHaveURL(/organizeDiscovery=/);
+  const discoveryId = new URL(page.url()).searchParams.get(
+    "organizeDiscovery",
+  )!;
+  const read = async () => {
+    const id = await driveDiscoveryFor(page, request, discoveryId);
+    return (await adminGet(
+      request,
+      `/api/operations/organize/previews/${encodeURIComponent(id)}`,
+    )) as {
+      executionCandidateItemIds: string[];
+      items: Array<{ source: { path: string }; itemId: string; plan: unknown }>;
+    };
+  };
+  const preview = await read();
+  expect(preview.items).toHaveLength(files.length);
+  const itemFor = (file: string) =>
+    preview.items.find((item) => item.source.path === `${root}/${file}`)!;
+  for (const file of files.slice(0, 2)) {
+    const item = itemFor(file);
+    expect(item).toMatchObject({
+      status: "blocked",
+      zeroMutation: true,
+      plan: {
+        destination: null,
+        analysis: {
+          parse: {
+            titleCandidate: "红色",
+            year: 2014,
+            season: null,
+            episode: null,
+          },
+          metadata: {
+            status: "matched",
+            identity: {
+              title: "红色",
+              mediaType: "tv",
+              year: 2014,
+              episodes: [],
+            },
+          },
+        },
+      },
+    });
+    expect(preview.executionCandidateItemIds).not.toContain(item.itemId);
+  }
+  expect(itemFor(extras)).toMatchObject({
+    plan: { analysis: { metadata: { status: "missing_work_information" } } },
+  });
+  expect(itemFor(conflicting)).toMatchObject({
+    plan: {
+      analysis: { metadata: { query: "独立作品", status: "not_found" } },
+    },
+  });
+  for (const { title, year } of films) {
+    expect(itemFor(`无关作品 (2024)/${title} (${year}).mp4`)).toMatchObject({
+      plan: {
+        analysis: {
+          metadata: {
+            query: title,
+            status: "matched",
+            identity: { title, mediaType: "movie" },
+          },
+        },
+      },
+    });
+  }
+  expect(await probeCalls(request)).toEqual(
+    expect.arrayContaining([
+      ...["movie", "tv"].flatMap((mediaType) => [
+        { mediaType, title: "红色", year: 2014 },
+        { mediaType, title: "归途", year: 2017 },
+      ]),
+      ...films.map(({ title, year }) => ({ mediaType: "movie", title, year })),
+      { mediaType: "movie", title: "独立作品", year: 2019 },
+    ]),
+  );
+  expect(itemFor(ambiguous)).toMatchObject({
+    plan: { analysis: { metadata: { status: "ambiguous", identity: null } } },
+  });
+  const card = page.getByRole("dialog", { name: "整理所选文件" });
+  const overview = card.getByRole("region", { name: "本次整理概览" });
+  await overview
+    .getByRole("button", { name: "查看 35高码.mp4", exact: true })
+    .filter({
+      hasText: "季号和集号缺失或未核实",
+    })
+    .click();
+  await expect(
+    card.getByText(/请补全文件名中的季集标记/).first(),
+  ).toBeVisible();
+  await expect(card.getByText(/已匹配剧集《红色》/).first()).toBeVisible();
+  await card.screenshot({
+    path: testInfo.outputPath("directory-work-desktop.png"),
+  });
+  await card.getByRole("button", { name: "返回整理概览" }).click();
+  await overview
+    .getByRole("button", { name: "查看 22.mp4", exact: true })
+    .filter({
+      hasText: "元数据恢复",
+    })
+    .click();
+  await page.setViewportSize({ width: 390, height: 680 });
+  await expect(card.getByRole("radio", { name: /归途.*电影/ })).toBeVisible();
+  const tv = card.getByRole("radio", { name: /归途.*剧集/ });
+  await expect(tv).toBeVisible();
+  await card.screenshot({
+    path: testInfo.outputPath("directory-work-narrow.png"),
+  });
+  await tv.check();
+  await saveDialogDecision(page, card);
+  const updated = await read();
+  expect(
+    updated.items.find((item) => item.source.path === `${root}/${ambiguous}`),
+  ).toMatchObject({
+    status: "blocked",
+    plan: {
+      analysis: {
+        metadata: {
+          status: "matched",
+          identity: {
+            title: "归途",
+            mediaType: "tv",
+            season: null,
+            episode: null,
+          },
+        },
+      },
+    },
+  });
+  for (const file of files) {
+    expect(await sourceState(file)).toEqual({
+      sourceExists: true,
+      destinationTargets: [],
+    });
+  }
+  expect(commands.some((command) => /\/execute$/.test(command.path))).toBe(
+    false,
+  );
+});
+
 test("Files accepts a bracketed bilingual title and asks for a missing work title without searching the library root", async ({
   page,
   request,

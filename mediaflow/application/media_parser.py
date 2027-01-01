@@ -132,7 +132,33 @@ SEASON_DIRECTORY = re.compile(
     rf"(?:season[ ._-]*|s)0*(?P<latin_season>\d{{1,2}})|{_CHINESE_SEASON}", re.IGNORECASE
 )
 MALFORMED_EPISODE = re.compile(r"(?i)(?:S\d{1,2}E(?!\d)|SXXE\d|S\d{1,2}EXX)")
-GENERIC_DIRECTORIES = {"downloads", "download", "movies", "movie", "tv", "media", "video", "videos"}
+GENERIC_DIRECTORIES = {
+    "download",
+    "downloads",
+    "movie",
+    "movies",
+    "tv",
+    "tv shows",
+    "series",
+    "media",
+    "video",
+    "videos",
+    "extras",
+    "bonus",
+    "sample",
+    "samples",
+    "电影",
+    "电视",
+    "剧集",
+    "电视剧",
+    "影视",
+    "视频",
+    "下载",
+    "合集",
+    "花絮",
+}
+_WEAK_WORK_TITLE = re.compile(r"(?:[0-9]{1,3}|[0-9]{1,4}[ ._-]*(?:高码率?|低码率?))")
+_ORDERED_FOLDER_TITLE = re.compile(r"^0[1-9][ ._-]*(?=[\u3400-\u9fff])")
 _STAGING_DIRECTORY = re.compile(r"\.cinedock-[0-9a-f]{12}", re.IGNORECASE)
 _TMDB_DIRECTORY_ID = re.compile(r"\[tmdbid-([1-9][0-9]{0,9})\]", re.IGNORECASE)
 _EPISODE_TOTAL = re.compile(r"(?<![\w/])([0-9]{1,4})_([0-9]{1,4})(?![\w/])")
@@ -445,14 +471,12 @@ class PathParser:
             if value and value not in {"/", "."} and not _STAGING_DIRECTORY.fullmatch(value)
         )[-4:]
         season = None
-        season_index = None
         evidence: list[ParseEvidence] = []
         for index in range(len(directories) - 1, -1, -1):
             directory = FilenameNormalizer.normalize(directories[index])
             match = SEASON_DIRECTORY.fullmatch(directory)
             if match:
                 season = _season_number(match.group("latin_season") or match.group("season"))
-                season_index = index
                 evidence.append(
                     ParseEvidence(
                         "season",
@@ -462,14 +486,14 @@ class PathParser:
                     )
                 )
                 break
-        title_directory = ""
-        if season_index is not None and season_index > 0:
-            title_directory = directories[season_index - 1]
-        elif directories:
-            candidate = directories[-1]
-            if not SEASON_DIRECTORY.fullmatch(FilenameNormalizer.normalize(candidate)):
-                title_directory = candidate
+        title_directory = directories[-1] if directories else ""
+        if SEASON_DIRECTORY.fullmatch(FilenameNormalizer.normalize(title_directory)):
+            title_directory = directories[-2] if len(directories) >= 2 else ""
         title, year = self.work_title(title_directory)
+        if not usable_work_title(title, year=year) or SEASON_DIRECTORY.fullmatch(
+            FilenameNormalizer.normalize(title_directory)
+        ):
+            title, year = "", None
         if title:
             evidence.append(
                 ParseEvidence(
@@ -495,7 +519,7 @@ class PathParser:
         if frame_size := FRAME_SIZE_PATTERN.search(normalized):
             boundary = min(boundary, frame_size.start())
         title = _clean_title(normalized[:boundary])
-        if title.lower() in GENERIC_DIRECTORIES:
+        if title.casefold() in GENERIC_DIRECTORIES:
             title = ""
         return title, year
 
@@ -523,18 +547,39 @@ def _work_directories(
     return tuple(part for part in PurePosixPath(path).parts if part not in {"/", "."})
 
 
+def usable_work_title(title: str, *, year: int | None = None) -> bool:
+    return bool(title) and (
+        (year is not None and title.isdecimal()) or not _WEAK_WORK_TITLE.fullmatch(title)
+    )
+
+
 class ParseResultMerger:
     @staticmethod
     def merge(filename: ParseResult, path: PathParseResult) -> ParseResult:
         warnings = list(filename.warnings)
         alternatives = list(filename.alternative_title_candidates)
         title = filename.title_candidate
+        path_evidence = path.evidence
+        conflicting_title = False
         if path.title_candidate:
-            if not title or title.isdigit():
+            if not usable_work_title(title, year=filename.year) or (
+                title.casefold() == "episode" and filename.episodes and filename.year is None
+            ):
                 if title and title != path.title_candidate:
                     alternatives.append(title)
-                title = path.title_candidate
+                title = (
+                    _ORDERED_FOLDER_TITLE.sub("", path.title_candidate, count=1)
+                    if path.year is not None
+                    else path.title_candidate
+                )
+                path_evidence = tuple(
+                    replace(evidence, value=title)
+                    if evidence.field == "title_candidate"
+                    else evidence
+                    for evidence in path_evidence
+                )
             elif _comparable(title) != _comparable(path.title_candidate):
+                conflicting_title = True
                 alternatives.append(path.title_candidate)
                 warnings.append(
                     ParseWarning(
@@ -542,7 +587,7 @@ class ParseResultMerger:
                         "filename and directory title candidates conflict",
                     )
                 )
-        year = filename.year if filename.year is not None else path.year
+        year = filename.year if filename.year is not None or conflicting_title else path.year
         if filename.year is not None and path.year is not None and filename.year != path.year:
             warnings.append(
                 ParseWarning(
@@ -568,7 +613,7 @@ class ParseResultMerger:
             alternative_title_candidates=tuple(dict.fromkeys(alternatives)),
             year=year,
             season=season,
-            evidence=filename.evidence + path.evidence,
+            evidence=filename.evidence + path_evidence,
             warnings=tuple(dict.fromkeys(warnings)),
         )
 

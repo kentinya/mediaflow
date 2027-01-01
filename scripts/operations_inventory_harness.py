@@ -224,6 +224,7 @@ from mediaflow.infrastructure.sqlite_runtime import (  # noqa: E402
 from mediaflow.interfaces.service_api import MediaFlowApi  # noqa: E402
 from mediaflow.interfaces.v2_ui import asset_root  # noqa: E402
 from scripts.operations_inventory_fixture import (  # noqa: E402
+    DIRECTORY_WORK_FILES,
     SCHEDULED_DEFINITION_ID,
     SEASON_PROBE_TITLE,
     YEARLESS_BILINGUAL_WORKS,
@@ -3165,14 +3166,21 @@ def manual_file_state(state: AppState, filename: str = "Three.2003.mkv") -> dict
         f"SeasonProbe/{SEASON_PROBE_TITLE}.2024.S04E01.mkv",
         "电视剧/锦衣之下.S01E01.mkv",
         *bilingual_targets,
+        *DIRECTORY_WORK_FILES,
         *(f"{RECOVERY_FEEDBACK_SCOPE}/{name}" for name in RECOVERY_FEEDBACK_FILES),
     )
     if filename not in allowed:
         raise RuntimeError(f"harness: unknown manual-file-state file {filename!r}")
-    stem = bilingual_targets.get(filename, Path(filename).name.split(".")[0])
+    stem = DIRECTORY_WORK_FILES.get(
+        filename, bilingual_targets.get(filename, Path(filename).name.split(".")[0])
+    )
     source = state.managed.root / "source" / filename
     destination = state.managed.root / "destination"
-    extension = Path(filename).suffix if filename.startswith("PrimaryLimit/") else ".mkv"
+    extension = (
+        Path(filename).suffix
+        if filename.startswith("PrimaryLimit/") or filename in DIRECTORY_WORK_FILES
+        else ".mkv"
+    )
     targets = sorted(
         path.relative_to(destination).as_posix()
         for path in destination.rglob(f"{stem}*{extension}")

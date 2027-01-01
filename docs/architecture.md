@@ -245,7 +245,19 @@ series query when nonempty. Otherwise the filename or directory supplies the ser
 configured provider verifies the work and requested episodes.
 
 With an Auto MetadataPolicy, a parsed season or episode selects TV lookup; otherwise lookup is
-for a movie. Explicit query types take precedence. For a TV match with episodes, the provider
+normally for a movie. An immediate work folder (or one above the immediate season folder) can
+supply the title for a weak filename. Short numeric/quality labels are not episodes, and a
+leading zero-padded sort label before a Chinese title with a year can be removed for that query.
+Full numeric work titles are retained. Generic folders and the library root cannot supply work
+titles; a conflicting folder is not an alias for a reliable filename.
+
+With TMDB and Auto, if the title came only from that folder and season, episode and NFO do not
+establish a type, query both catalogs under one request budget. Automatic adoption requires a
+unique sufficiently supported title/year match and compatible details; plausible competing
+works use the existing candidate choice. A provider failure is not evidence against a type.
+A work-only TV match from the folder stays unready until verified season and episode evidence is
+available. Existing explicit query types, user choices and tagged ID paths take precedence.
+For a TV match with episodes, the provider
 verifies them in the parsed season (including season 0), or season 1 if none was parsed. Naming
 uses the verified identity's season, without changing the parser evidence. Metadata correction
 starts from the lookup type that produced the finding.

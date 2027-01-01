@@ -335,6 +335,47 @@ class MediaParserTests(unittest.TestCase):
         )
         self.assertIn("Other Movie", result.alternative_title_candidates)
 
+    def test_weak_stems_use_the_work_directory_without_inventing_an_episode(self) -> None:
+        for filename in ("22.mp4", "35高码.mp4"):
+            with self.subTest(filename=filename):
+                parsed = self.parser.parse(
+                    context(
+                        filename,
+                        "Library",
+                        "剧集",
+                        "02红色2014.[4Kx264]【242.62GB】豆瓣9.2[hongse]",
+                    ),
+                    resource_root="Library",
+                )
+                self.assertEqual((parsed.title_candidate, parsed.year), ("红色", 2014))
+                self.assertTrue(parsed.title_from_directory)
+                self.assertEqual((parsed.season, parsed.episode, parsed.episodes), (None, None, ()))
+
+    def test_numeric_work_titles_keep_their_numbers(self) -> None:
+        for title, year in (("1917", 2019), ("2001 太空漫游", 1968)):
+            with self.subTest(title=title):
+                parsed = self.parser.parse(
+                    context(title + ".mp4", "Library", "Unrelated 2024"),
+                    resource_root="Library",
+                )
+                self.assertEqual((parsed.title_candidate, parsed.year), (title, None))
+                self.assertFalse(parsed.title_from_directory)
+                folder = self.parser.parse(
+                    context("22.mp4", "Library", f"{title} ({year})"), resource_root="Library"
+                )
+                self.assertEqual((folder.title_candidate, folder.year), (title, year))
+
+    def test_ancestor_root_and_generic_directory_are_not_work_titles(self) -> None:
+        for dirs in (
+            ("Library 2014",),
+            ("Library 2014", "剧集"),
+            ("Library 2014", "Other Work 2020", "Season 01", "Extras"),
+        ):
+            with self.subTest(dirs=dirs):
+                parsed = self.parser.parse(context("35高码.mp4", *dirs), resource_root=dirs[0])
+                self.assertFalse(parsed.title_from_directory)
+                self.assertIsNone(parsed.year)
+
     def test_frame_dimensions_do_not_supply_filename_year_candidates(self) -> None:
         for stem, year in (
             ("Film.1920x1080", None),

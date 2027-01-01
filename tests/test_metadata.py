@@ -1512,6 +1512,101 @@ class SeasonRecordingProvider(FakeProvider):
         )
 
 
+class DirectoryWorkIdentificationTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.recognition = RecognitionResult(RecognitionType("C", "Type C"))
+        self.policy = MetadataPolicy("auto", "tmdb")
+        self.file = FileContext(
+            "local", "source", "library/剧集/02红色2014/35高码.mp4", "35高码.mp4"
+        )
+        self.parsed = MediaParserService().parse(self.file, resource_root="library")
+        self.tv = MediaCandidate("tmdb", "701", MediaType.TV, "红色", year=2014)
+        self.movie = replace(self.tv, media_type=MediaType.MOVIE)
+        self.provider = Mock()
+        self.provider.provider_id = "tmdb"
+        self.provider.capabilities = ProviderCapabilities(True, True, True, True, True)
+        self.provider.search_movie.return_value = ()
+        self.provider.search_tv.return_value = (self.tv,)
+        self.provider.get_tv.return_value = MediaIdentity(
+            "tmdb", "701", MediaType.TV, "红色", year=2014
+        )
+        self.service = MetadataIdentificationService(MetadataProviderRegistry((self.provider,)))
+
+    def identify(self, policy=None, **kwargs):
+        return self.service.identify(self.recognition, self.parsed, policy or self.policy, **kwargs)
+
+    def test_both_catalogs_checked_and_tv_work_matches_without_episodes(self):
+        self.provider.search_movie.return_value = (replace(self.movie, year=2000),)
+        result = self.identify()
+        self.assertEqual(result.status, MetadataIdentificationStatus.MATCHED)
+        self.assertEqual(result.identity.recognition_type_id, "C")
+        self.assertEqual(
+            (result.identity.title, result.identity.year, result.lookup_media_type),
+            ("红色", 2014, MediaType.TV),
+        )
+        self.assertEqual(
+            (result.identity.season, result.identity.episode, result.identity.episodes),
+            (None, None, ()),
+        )
+        for search in (self.provider.search_movie, self.provider.search_tv):
+            query = search.call_args.args[0]
+            self.assertEqual((query.title_candidate, query.year), ("红色", 2014))
+        self.assertEqual(
+            [call[0] for call in self.provider.method_calls],
+            ["search_movie", "search_tv", "get_tv"],
+        )
+
+    def test_same_title_year_and_catalog_id_still_require_a_type_choice(self):
+        self.provider.search_movie.return_value = (self.movie,)
+        result = self.identify(replace(self.policy, minimum_score_gap=0))
+        self.assertEqual(result.status, MetadataIdentificationStatus.AMBIGUOUS)
+        self.assertIsNone(result.identity)
+        self.assertEqual(
+            {score.candidate.media_type for score in result.match.candidate_scores},
+            {MediaType.MOVIE, MediaType.TV},
+        )
+        self.provider.get_tv.assert_not_called()
+        self.provider.get_movie.assert_not_called()
+
+    def test_one_failed_search_cannot_promote_the_other_catalog(self):
+        self.provider.search_movie.return_value = (self.movie,)
+        self.provider.search_tv.side_effect = MetadataError(MetadataErrorCode.TIMEOUT, "timeout")
+        result = self.identify()
+        self.assertEqual(result.status, MetadataIdentificationStatus.PROVIDER_ERROR)
+        self.assertEqual(result.error.code, MetadataErrorCode.TIMEOUT)
+        self.provider.get_movie.assert_not_called()
+
+    def test_two_search_budget_leaves_details_for_an_explicit_choice(self):
+        result = self.identify(replace(self.policy, max_provider_requests=2))
+        self.assertEqual(result.status, MetadataIdentificationStatus.NEED_CONFIRM)
+        self.provider.get_tv.assert_not_called()
+
+    def test_missing_year_or_conflicting_details_never_auto_adopt(self):
+        self.provider.search_tv.return_value = (replace(self.tv, year=None),)
+        self.assertEqual(self.identify().status, MetadataIdentificationStatus.NEED_CONFIRM)
+        self.provider.get_tv.assert_not_called()
+        self.provider.search_tv.return_value = (self.tv,)
+        self.provider.get_tv.return_value = replace(self.provider.get_tv.return_value, year=2015)
+        self.assertEqual(self.identify().status, MetadataIdentificationStatus.NEED_CONFIRM)
+
+    def test_explicit_type_does_not_probe_the_other_catalog(self):
+        result = self.identify(media_type_override=MediaType.TV)
+        self.assertEqual(result.status, MetadataIdentificationStatus.MATCHED)
+        self.provider.search_movie.assert_not_called()
+
+    def test_conflicting_directory_is_not_an_alias_for_a_reliable_filename(self):
+        filename = "独立作品.2014.mp4"
+        parsed = MediaParserService().parse(
+            replace(self.file, path=f"library/红色 2014/{filename}", filename=filename),
+            resource_root="library",
+        )
+        self.provider.search_movie.return_value = (self.movie,)
+        result = self.service.identify(self.recognition, parsed, self.policy)
+        self.assertEqual(result.query, "独立作品")
+        self.assertEqual(result.status, MetadataIdentificationStatus.NOT_FOUND)
+        self.provider.get_movie.assert_not_called()
+
+
 class EpisodeOnlyIdentificationTests(unittest.TestCase):
     def setUp(self) -> None:
         self.recognition = RecognitionResult(RecognitionType("C", "Type C"))
