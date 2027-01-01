@@ -188,6 +188,10 @@ With a pinned TMDB policy that allows TV, organizing can resolve a series folder
 `[tmdbid-…]` directly for an episodic source. Only there can a numeric filename stem supply an
 episode candidate, subordinate to explicit markers and NFO evidence. An explicit season is
 verified as given. Without one, the numeric episode must exist in season 1 and in no other season.
+For filenames with an episode/season-total pair, both file and folder titles must match the TMDB
+work, and the provider's episode lists must identify one eligible season with that total and
+episode. A title-only file requires one listed season with one listed episode; when both media
+types are eligible, a same-ID title match in both catalogs requires an operator choice.
 Naming refuses to render absent season/episode numbers required by the active templates.
 Only directories below the pinned ResourceLibrary root supply folder titles; a deliberately
 tagged root can still supply its explicit TMDB ID. Narrowing an Automation scan does not change

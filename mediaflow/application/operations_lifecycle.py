@@ -431,6 +431,12 @@ def _bounded_number(value: object, *, maximum: int = 10**9) -> int | float | Non
     return value
 
 
+def _bounded_episodes(value: object) -> list[int]:
+    if not isinstance(value, list | tuple):
+        return []
+    return [item for item in value[:50] if type(item) is int and 0 <= item <= 100000]
+
+
 def _bounded_text_list(
     value: object, *, limit: int = 256, maximum: int = _MAX_OPERATOR_COLLECTION
 ) -> list[str]:
@@ -1380,9 +1386,10 @@ def _bounded_media_identity(value: object) -> dict[str, object] | None:
     identity.update(
         {
             field: _bounded_text_list(value.get(field), limit=64, maximum=50)
-            for field in ("episodes", "genres", "countries", "languages")
+            for field in ("genres", "countries", "languages")
         }
     )
+    identity["episodes"] = _bounded_episodes(value.get("episodes"))
     return identity
 
 
@@ -1422,13 +1429,7 @@ def _bounded_parse_analysis(value: object) -> dict[str, object] | None:
             for field in ("year", "season", "episode")
         }
     )
-    document["episodes"] = [
-        episode
-        for episode in (
-            _bounded_number(item, maximum=100000) for item in _as_list(value.get("episodes"))
-        )
-        if episode is not None
-    ]
+    document["episodes"] = _bounded_episodes(value.get("episodes"))
     document["evidence"] = [
         {
             "field": _bounded_label(item.get("field")),

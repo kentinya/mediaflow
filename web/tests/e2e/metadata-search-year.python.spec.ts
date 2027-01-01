@@ -1356,6 +1356,70 @@ test("Task Center validates explicit episodes and does not infer untagged number
   ).toHaveLength(2);
 });
 
+test("Files previews a verified episode total and blocks an incorrect total", async ({
+  page,
+  request,
+}, testInfo) => {
+  const folder = "美顺与长生 (2025) [tmdbid-286160]";
+  const valid = "美顺与长生 1080P 1_3 - 国语中字.mp4";
+  const wrong = "美顺与长生 1080P 1_4.mp4";
+  expect(
+    (await request.post(`${BASE}/__harness__/register-manual-worker`)).ok(),
+  ).toBe(true);
+  await clearProbeCalls(request);
+  await connect(page);
+  const commands = recordCommands(page);
+  await page.getByRole("link", { name: "Files", exact: true }).click();
+  await page
+    .getByRole("button", { name: /source/ })
+    .first()
+    .click();
+  await page
+    .getByRole("button", { name: "NumericEpisodes", exact: true })
+    .click();
+  await page.getByRole("checkbox", { name: `选择 ${folder}` }).check();
+  await page.getByRole("button", { name: "批量整理" }).click();
+  await expect(page).toHaveURL(/organizeDiscovery=/);
+  await driveDiscoveryFor(
+    page,
+    request,
+    new URL(page.url()).searchParams.get("organizeDiscovery")!,
+  );
+  const card = page.getByRole("dialog", { name: "整理所选文件" });
+  const overview = card.getByRole("region", { name: "本次整理概览" });
+  await expect(
+    overview.getByRole("button", { name: `查看 ${valid}` }),
+  ).toContainText("可确认");
+  await overview.getByRole("button", { name: `查看 ${wrong}` }).click();
+  await expect(
+    card.getByText(/TMDB 没有共 4 集且包含第 1 集的季/).first(),
+  ).toBeVisible();
+  await card.getByRole("button", { name: "返回整理概览" }).click();
+  await card.getByRole("button", { name: /整批复核/ }).click();
+  await expect(card.getByRole("region", { name: "来源与目标" })).toContainText(
+    "美顺与长生 - S01E01 - Episode 1.mp4",
+  );
+  await expect(
+    card.getByRole("button", { name: "确认整理 1 项" }),
+  ).toBeEnabled();
+  const passes = [
+    { providerId: "286160" },
+    { providerId: "286160", season: 1 },
+    { providerId: "286160", season: 2 },
+  ];
+  expect(await probeCalls(request)).toEqual([...passes, ...passes]);
+  expect(commands.some((command) => /\/execute$/.test(command.path))).toBe(
+    false,
+  );
+  await card.screenshot({
+    path: testInfo.outputPath("verified-total-desktop.png"),
+  });
+  await page.setViewportSize({ width: 390, height: 680 });
+  await card.screenshot({
+    path: testInfo.outputPath("verified-total-narrow.png"),
+  });
+});
+
 test("tagged folders verify season one and stop on episode numbers repeated in other seasons", async ({
   page,
   request,

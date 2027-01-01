@@ -641,7 +641,24 @@ class StrategyTestRunner:
                 and metadata_policy.allows_media_type(MediaType.TV)
                 else None
             )
-            numeric_episode = tagged[1] if tagged is not None else None
+            numeric_episode = tagged.numeric_episode if tagged is not None else None
+            inference = tagged.inference if tagged is not None else None
+
+            def identify_selected(provider_id, media_type, *, missing_identity_is_mismatch):
+                if inference is not None and media_type is MediaType.TV:
+                    return identification.identify_tagged_episodes(
+                        recognition, provider_id, parsed, metadata_policy, inference, manual=True
+                    )
+                return identification.identify_by_provider_id(
+                    recognition,
+                    provider_id,
+                    media_type,
+                    metadata_policy,
+                    parsed=parsed,
+                    missing_identity_is_mismatch=missing_identity_is_mismatch,
+                    numeric_episode=numeric_episode,
+                )
+
             if metadata_correction is not None:
                 if metadata_correction.recognition_type != recognition.recognition_type_id:
                     raise StrategyConfigurationError(
@@ -666,14 +683,10 @@ class StrategyTestRunner:
                         "resolved metadata correction media type is not permitted"
                     )
                 if metadata_correction.provider_id:
-                    metadata = identification.identify_by_provider_id(
-                        recognition,
+                    metadata = identify_selected(
                         metadata_correction.provider_id,
                         corrected_type,
-                        metadata_policy,
-                        parsed=parsed,
                         missing_identity_is_mismatch=metadata_correction_mismatch_editable,
-                        numeric_episode=numeric_episode,
                     )
                 else:
                     corrected = replace(
@@ -715,19 +728,19 @@ class StrategyTestRunner:
                     raise StrategyConfigurationError(
                         "resolved metadata selection media type no longer matches"
                     )
-                metadata = identification.identify_by_provider_id(
-                    recognition,
+                metadata = identify_selected(
                     metadata_selection.provider_id,
                     selected_type,
-                    metadata_policy,
-                    parsed=parsed,
                     missing_identity_is_mismatch=True,
-                    numeric_episode=numeric_episode,
+                )
+            elif tagged is not None and inference is not None:
+                metadata = identification.identify_tagged_episodes(
+                    recognition, tagged.provider_id, parsed, metadata_policy, inference
                 )
             elif tagged is not None:
                 metadata = identification.identify_by_provider_id(
                     recognition,
-                    tagged[0],
+                    tagged.provider_id,
                     MediaType.TV,
                     metadata_policy,
                     parsed=parsed,

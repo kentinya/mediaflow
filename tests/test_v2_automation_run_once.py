@@ -835,6 +835,250 @@ class RunOnceApiTests(unittest.TestCase):
                         self.assertEqual("胡越的故事+投奔怒海 2in1", decision["query"])
                         self.assertIn("两部作品", decision["reason"])
 
+    def test_resident_run_once_and_files_verify_tagged_tv_episodes(self):
+        from mediaflow.infrastructure.tmdb import HttpxTransport
+        from tests.resident_entry_fixtures import run_resident_step
+        from tests.test_metadata import FakeResponse
+
+        def use_tv_naming_with_auto_metadata(document):
+            movie, tv, *_ = document["recognitionConfigurations"]
+            tv["matches"], movie["matches"] = movie["matches"], []
+            next(p for p in document["metadataPolicies"] if p["id"] == "B")["mediaQueryType"] = (
+                "auto"
+            )
+
+        self.change_document = use_tv_naming_with_auto_metadata
+        fixtures = {
+            81: ("山间来信", {1: range(1, 23), 3: range(1, 22)}),
+            82: ("潮汐 前篇", {2: (5,)}),
+            83: ("潮汐 后篇", {4: (7,)}),
+            84: ("同名作品", {1: (1,)}),
+            85: ("不同标题", {1: (1,)}),
+            86: ("多季档案", {1: range(1, 22), 2: range(1, 22)}),
+            87: ("集数不符", {1: range(1, 20), 2: range(1, 23)}),
+            88: ("整季合并", {1: (*range(1, 5), *range(8, 31))}),
+            89: ("查询失败", {1: (1,)}),
+            90: ("明确季集", {2: (4,)}),
+            91: ("NFO 季集", {3: (6,)}),
+            92: ("错误编号", {1: (1,)}),
+            93: ("定时整理", {3: (1, 2)}),
+        }
+        success = {
+            "山间来信 (2020) [tmdbid-81]/山间来信 1080P 20_21 - 国语中字.mp4": (81, 3, 20),
+            "潮汐 前篇 [tmdbid-82]/潮汐 前篇.mp4": (82, 2, 5),
+            "潮汐 后篇 [tmdbid-83]/潮汐 后篇.mp4": (83, 4, 7),
+            "明确季集 [tmdbid-90]/明确季集 S02E04 20_21.mp4": (90, 2, 4),
+            "NFO 季集 [tmdbid-91]/NFO 季集 S02E04 20_21.mp4": (91, 3, 6),
+        }
+        corrections = {
+            "同名作品 [tmdbid-84]/同名作品.mp4": "同名电影与剧集",
+            "错认标题 [tmdbid-85]/错认标题.mp4": "标题不匹配",
+            "多季档案 [tmdbid-86]/多季档案 1080P 20_21.mp4": "有多季共 21 集",
+            "集数不符 [tmdbid-87]/集数不符 1080P 20_21.mp4": "没有共 21 集",
+            "整季合并 [tmdbid-88]/整季合并 S01E01-E30.mp4": "missing episode(s) 5-7",
+            "错误编号 [tmdbid-92]/错误编号 1080P 21_20.mp4": "集号与全季集数无效",
+        }
+        failure = "查询失败 [tmdbid-89]/查询失败 1080P 1_1.mp4"
+        for relative in (*success, *corrections, failure):
+            self.media(f"Automatic/{relative}")
+        for relative in tuple(success)[:3]:
+            self.media(f"Files/{relative}")
+        self.media("Scheduled/定时整理 [tmdbid-93]/定时整理 1080P 2_2.mp4")
+        nfo = next(relative for relative in success if relative.startswith("NFO"))
+        (self.source_root / "Automatic" / nfo).with_suffix(".nfo").write_text(
+            "<episodedetails><showtitle>NFO 季集</showtitle><season>3</season>"
+            "<episode>6</episode></episodedetails>",
+            encoding="utf-8",
+        )
+        calls = []
+
+        def request(method, url, *, params, **kwargs):
+            self.assertEqual("GET", method)
+            route = url.split("/3/", 1)[1]
+            calls.append(route)
+            kind, key, *season_route = route.split("/")
+            key = int(key)  # No title search is allowed for these inputs.
+            title, seasons = fixtures[key]
+            if kind == "movie":
+                self.assertIn(key, (82, 83, 84, 85))
+                return FakeResponse(
+                    200,
+                    {"id": key, "title": title if key == 84 else "Unrelated movie"},
+                )
+            self.assertEqual("tv", kind)
+            if not season_route:
+                return FakeResponse(
+                    200,
+                    {
+                        "id": key,
+                        "name": title,
+                        "first_air_date": "2020-01-01",
+                        "seasons": [{"season_number": number} for number in seasons],
+                    },
+                )
+            if key == 89:
+                return FakeResponse(403, {})
+            season = int(season_route[-1])
+            return FakeResponse(
+                200,
+                {
+                    "name": f"Season {season}",
+                    "episodes": [
+                        {"episode_number": episode, "name": f"Episode {episode}"}
+                        for episode in seasons[season]
+                    ],
+                },
+            )
+
+        def filename(key, season, episode):
+            return f"{fixtures[key][0]} - S{season:02}E{episode:02} - Episode {episode}.mp4"
+
+        database = self.root / "runtime.sqlite3"
+        bootstrap = self.root / "bootstrap.json"
+        bootstrap.write_text(json.dumps({"persistence": {"databasePath": str(database)}}))
+        definitions = self.document(source_scope="Automatic")["automationTaskDefinitions"]
+        definitions.append(
+            dict(
+                definitions[0],
+                id="scheduled",
+                name="Scheduled",
+                enabled=True,
+                sourceScope="Scheduled",
+            )
+        )
+        with (
+            self.journey(definitions=definitions, configuration_database=database) as value,
+            patch.object(HttpxTransport, "request", side_effect=request),
+        ):
+            status, admitted = self.request(
+                value,
+                "POST",
+                "/api/resource-libraries/library/files/discoveries",
+                {
+                    "paths": ["Files"],
+                    "autoPrepare": True,
+                    "requestId": "d27a4d72-f249-4e51-95ed-95faecfe058a",
+                },
+            )
+            self.assertEqual(202, status, admitted)
+            self.assertEqual([], calls)
+            task_id = admitted["organizeTaskId"]
+            for _ in range(8):
+                code, output = run_resident_step("worker", bootstrap)
+                self.assertEqual(0, code, output)
+                discovery = value.repository.get_media_discovery_for_task(task_id)
+                if discovery is not None and discovery.preview_id:
+                    break
+            else:
+                self.fail(f"Files did not produce a preview: {discovery!r}")
+            status, preview = self.request(
+                value, "GET", f"/api/operations/organize/previews/{discovery.preview_id}"
+            )
+            self.assertEqual(200, status, preview)
+            self.assertEqual(3, len(preview["items"]), preview)
+            preview_by_name = {}
+            for entry in preview["items"]:
+                plan = entry["plan"]
+                self.assertEqual("previewed", entry["status"], entry)
+                preview_by_name[Path(plan["destination"]["storageRelativePath"]).name] = plan
+            for key, season, episode in tuple(success.values())[:3]:
+                plan = preview_by_name[filename(key, season, episode)]
+                identity = plan["analysis"]["metadata"]["identity"]
+                self.assertEqual(
+                    (str(key), "tv", season, [episode]),
+                    (
+                        identity["providerId"],
+                        identity["mediaType"],
+                        identity["season"],
+                        identity["episodes"],
+                    ),
+                )
+                self.assertEqual([], plan["analysis"]["parse"]["episodes"])
+            status, _ = self.request(
+                value,
+                "POST",
+                f"/api/operations/organize/previews/{discovery.preview_id}/execute",
+                {
+                    "confirmation": False,
+                    "itemIds": [entry["itemId"] for entry in preview["items"]],
+                    "expectedIntentVersion": preview["intentVersion"],
+                },
+            )
+            self.assertEqual(400, status)
+            self.assertFalse(any(path.is_file() for path in self.target_root.rglob("*")))
+            self.assertTrue(
+                all((self.source_root / "Files" / path).exists() for path in tuple(success)[:3])
+            )
+
+            calls.clear()
+            status, admitted = self.admit(value)
+            self.assertEqual(202, status, admitted)
+            self.assertEqual([], calls)
+            task_id = admitted["taskId"]
+            code, output = run_resident_step("worker", bootstrap)
+            self.assertEqual(0, code, output)
+            self.assertIn("movie/82", calls)
+            self.assertIn("movie/83", calls)
+            self.assertIn("movie/84", calls)
+            self.assertNotIn("movie/81", calls)
+            self.assertNotIn("tv/92", calls)
+            items = {
+                item.source_path.removeprefix("Automatic/"): item
+                for item in value.repository.list_items(task_id)
+            }
+            results = {
+                result.source_path.removeprefix("Automatic/"): result
+                for result in value.repository.list_results(task_id)
+            }
+            for path, (key, season, episode) in success.items():
+                with self.subTest(path=path):
+                    result = results[path]
+                    self.assertTrue(result.primary_completed, result)
+                    self.assertEqual(str(key), result.provider_id)
+                    metadata = (
+                        value.repository.list_evidence_for_item(result.item_id)[0]
+                        .section("metadata")
+                        .value
+                    )
+                    self.assertEqual(
+                        ("tv", season, [episode]),
+                        (metadata["mediaType"], metadata["season"], metadata["episodes"]),
+                    )
+                    self.assertEqual(
+                        filename(key, season, episode), Path(result.destination_path).name
+                    )
+                    self.assertTrue(
+                        (self.target_root / result.destination_path.lstrip("/")).is_file()
+                    )
+            for path, reason in corrections.items():
+                with self.subTest(path=path):
+                    item = items[path]
+                    self.assertEqual("waiting_metadata_correction", item.status.value)
+                    status, recovery = self.request(
+                        value, "GET", f"/api/tasks/{task_id}/items/{item.item_id}/recovery"
+                    )
+                    self.assertEqual(200, status, recovery)
+                    self.assertIn(reason, recovery["decision"]["reason"])
+                    self.assertEqual("none", recovery["checkpoint"]["effects"]["certainty"])
+                    self.assertTrue((self.source_root / "Automatic" / path).is_file())
+            self.assertEqual("failed", items[failure].status.value)
+            self.assertTrue((self.source_root / "Automatic" / failure).is_file())
+
+            before = {task.task_id for task in value.repository.list_tasks()}
+            calls.clear()
+            code, output = run_resident_step("scheduler", bootstrap)
+            self.assertEqual(0, code, output)
+            self.assertEqual([], calls)
+            (scheduled,) = [
+                task for task in value.repository.list_tasks() if task.task_id not in before
+            ]
+            code, output = run_resident_step("worker", bootstrap)
+            self.assertEqual(0, code, output)
+            (result,) = value.repository.list_results(scheduled.task_id)
+            self.assertTrue(result.primary_completed, result)
+            self.assertEqual("93", result.provider_id)
+            self.assertEqual(filename(93, 3, 2), Path(result.destination_path).name)
+
     def test_move_result_write_failure_keeps_the_effect_across_worker_restart(self):
         source = self.media("Movies/One.2001.mkv")
         with self.journey() as value:

@@ -400,7 +400,7 @@ class _SeasonProbeMetadataProvider(_YearSensitiveMetadataProvider):
             if season not in {1, 2}:
                 raise MetadataError(MetadataErrorCode.NOT_FOUND, "season not found")
             if provider_id == _TAGGED_EPISODE_WORK.provider_id:
-                episodes = (5, 9) if season == 1 else (9, 12)
+                episodes = (1, 5, 9) if season == 1 else (9, 12)
             else:
                 episodes = range(1, 37) if season == 1 else (3, 4)
             return MediaIdentity(
@@ -634,6 +634,12 @@ def build_managed_state(
         source_file = tagged_root / name
         source_file.write_bytes(b"tagged episode fixture")
         old_time = time.time() - 86400
+        os.utime(source_file, (old_time, old_time))
+    total_root = numeric_root / "美顺与长生 (2025) [tmdbid-286160]"
+    total_root.mkdir()
+    for name in ("美顺与长生 1080P 1_3 - 国语中字.mp4", "美顺与长生 1080P 1_4.mp4"):
+        source_file = total_root / name
+        source_file.write_bytes(b"tagged episode total fixture")
         os.utime(source_file, (old_time, old_time))
     (dialog_root / "DialogPrepAction.2026.mkv").write_bytes(
         b"slice53 preparation analysis action synthetic media"

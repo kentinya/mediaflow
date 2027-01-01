@@ -135,6 +135,7 @@ MALFORMED_EPISODE = re.compile(r"(?i)(?:S\d{1,2}E(?!\d)|SXXE\d|S\d{1,2}EXX)")
 GENERIC_DIRECTORIES = {"downloads", "download", "movies", "movie", "tv", "media", "video", "videos"}
 _STAGING_DIRECTORY = re.compile(r"\.cinedock-[0-9a-f]{12}", re.IGNORECASE)
 _TMDB_DIRECTORY_ID = re.compile(r"\[tmdbid-([1-9][0-9]{0,9})\]", re.IGNORECASE)
+_EPISODE_TOTAL = re.compile(r"(?<![\w/])([0-9]{1,4})_([0-9]{1,4})(?![\w/])")
 _RELEASE_SITE = r"www\.(?:[a-z0-9-]+\.)+[a-z]{2,}"
 _RELEASE_SITE_PREFIX = re.compile(
     rf"(?:(?P<group>[^.()\[\]{{}}（）【】]+)(?<!\s)\({_RELEASE_SITE}\)[._]+"
@@ -468,15 +469,7 @@ class PathParser:
             candidate = directories[-1]
             if not SEASON_DIRECTORY.fullmatch(FilenameNormalizer.normalize(candidate)):
                 title_directory = candidate
-        title_stem, _ = _release_texts(title_directory)
-        normalized = FilenameNormalizer.normalize(title_stem)
-        year, span = self._year(normalized)
-        boundary = span[0] if span else len(normalized)
-        if frame_size := FRAME_SIZE_PATTERN.search(normalized):
-            boundary = min(boundary, frame_size.start())
-        title = _clean_title(normalized[:boundary])
-        if title.lower() in GENERIC_DIRECTORIES:
-            title = ""
+        title, year = self.work_title(title_directory)
         if title:
             evidence.append(
                 ParseEvidence(
@@ -493,6 +486,18 @@ class PathParser:
                 )
             )
         return PathParseResult(title, year, season, tuple(evidence))
+
+    def work_title(self, directory: str) -> tuple[str, int | None]:
+        title_stem, _ = _release_texts(directory)
+        normalized = FilenameNormalizer.normalize(title_stem)
+        year, span = self._year(normalized)
+        boundary = span[0] if span else len(normalized)
+        if frame_size := FRAME_SIZE_PATTERN.search(normalized):
+            boundary = min(boundary, frame_size.start())
+        title = _clean_title(normalized[:boundary])
+        if title.lower() in GENERIC_DIRECTORIES:
+            title = ""
+        return title, year
 
     def _year(self, value: str) -> tuple[int | None, tuple[int, int] | None]:
         for match in _year_matches(value):
@@ -580,27 +585,84 @@ class MediaParserService:
         return ParseResultMerger.merge(filename, path)
 
 
+@dataclass(frozen=True)
+class TaggedEpisodeInference:
+    directory_title: str
+    filename_title: str
+    episode: int | None = None
+    season_total: int | None = None
+
+
+@dataclass(frozen=True)
+class TaggedTVDirectory:
+    provider_id: str
+    numeric_episode: int | None = None
+    inference: TaggedEpisodeInference | None = None
+
+
 def tagged_tv_directory(
     context: FileContext, parsed: ParseResult, *, resource_root: str | None = None
-) -> tuple[str, int | None] | None:
-    """Read a tagged series folder immediately above the file or its season folder."""
+) -> TaggedTVDirectory | None:
+    """Read local evidence without promoting a possible episode to a parsed episode."""
     # A deliberately tagged library root can supply an explicit ID, not a title.
     directories = _work_directories(context, resource_root, include_root=True)
     if not directories or parsed.nfo_media_type is NfoMediaType.MOVIE:
         return None
-    directory = directories[-1]
-    if SEASON_DIRECTORY.fullmatch(FilenameNormalizer.normalize(directory)):
+    index = -1
+    if SEASON_DIRECTORY.fullmatch(FilenameNormalizer.normalize(directories[index])):
         if len(directories) < 2:
             return None
-        directory = directories[-2]
+        index = -2
+    directory = directories[index]
     ids = set(_TMDB_DIRECTORY_ID.findall(directory))
     if len(ids) != 1:
         return None
-    stem = parsed.original_filename.rsplit(".", 1)[0]
-    numeric_episode = int(stem) if re.fullmatch(r"[0-9]{1,4}", stem) else None
-    if numeric_episode is None and not parsed.episodes:
+    provider_id = ids.pop()
+    if parsed.episodes:
+        return TaggedTVDirectory(provider_id)
+    stem = PurePosixPath(parsed.original_filename).stem
+    if re.fullmatch(r"[0-9]{1,4}", stem):
+        return TaggedTVDirectory(provider_id, numeric_episode=int(stem))
+    if any(warning.code is ParseWarningCode.MALFORMED_EPISODE for warning in parsed.warnings):
         return None
-    return ids.pop(), numeric_episode
+    directory_title = ""
+    tagged_root = (
+        resource_root is not None
+        and bool(PurePosixPath(resource_root).name)
+        and len(directories) + index == 0
+    )
+    if not tagged_root:
+        directory_title, _ = PathParser(ParserOptions()).work_title(
+            _TMDB_DIRECTORY_ID.sub("", directory)
+        )
+    pairs = tuple(_EPISODE_TOTAL.finditer(stem))
+    if pairs:
+        # A second pair is not an episode range or evidence for either number.
+        pair = pairs[0]
+        filename_title = (
+            FilenameParser()
+            ._parse_text(parsed.original_filename, stem[: pair.start()].strip(), parsed.extension)
+            .title_candidate
+        )
+        episode, total = map(int, pair.groups()) if len(pairs) == 1 else (0, 0)
+        inference = TaggedEpisodeInference(directory_title, filename_title, episode, total)
+    else:
+        filename_title = next(
+            (
+                item.value
+                for item in parsed.evidence
+                if item.field == "title_candidate" and item.source is EvidenceSource.FILENAME
+            ),
+            "",
+        )
+        if (
+            not directory_title
+            or not filename_title
+            or _comparable(stem) != _comparable(filename_title)
+        ):
+            return None
+        inference = TaggedEpisodeInference(directory_title, filename_title)
+    return TaggedTVDirectory(provider_id, inference=inference)
 
 
 def _season_number(value: str) -> int:
