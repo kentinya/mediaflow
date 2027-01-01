@@ -16,6 +16,60 @@ def context(filename: str, *directories: str) -> FileContext:
     return FileContext("storage", "library", path, filename, tuple(directories))
 
 
+class EpisodeCandidateParsingTests(unittest.TestCase):
+    def test_weak_episode_candidates_use_the_entire_stem(self):
+        for name, number, version in (
+            ("22.mp4", 22, None),
+            ("35高码.mp4", 35, "高码"),
+            ("35_低码率.mp4", 35, "低码率"),
+            ("2014.mp4", None, None),
+            ("1917.mp4", None, None),
+            ("1080.mp4", None, None),
+            ("720p.mp4", None, None),
+            ("35花絮.mp4", None, None),
+            ("35剪辑.mp4", None, None),
+            ("剪辑 35.mp4", None, None),
+            ("35[4K].mp4", None, None),
+            ("22_48.mp4", None, None),
+        ):
+            with self.subTest(name=name):
+                parsed = MediaParserService().parse(context(name, "show", "S02"))
+                self.assertEqual((number, version), (parsed.episode_candidate, parsed.version_tag))
+                self.assertEqual((2, ()), (parsed.season, parsed.episodes))
+
+    def test_work_season_candidate_does_not_become_a_parsed_season(self):
+        for directory, title, year, number in (
+            ("剧名 第二季", "剧名", None, 2),
+            ("剧名 (2020) 第二季", "剧名", 2020, 2),
+            ("剧名 第二季 (2020)", "剧名", 2020, 2),
+            ("Show Season 03", "Show", None, 3),
+            ("剧名 2", "剧名 2", None, None),
+            ("剧名 2020", "剧名", 2020, None),
+            ("剧集 第二季", "剧集 第二季", None, None),
+        ):
+            with self.subTest(directory=directory):
+                parsed = MediaParserService().parse(
+                    context("35高码.mp4", "library", directory), resource_root="library"
+                )
+                self.assertEqual(
+                    (title, year, None), (parsed.title_candidate, parsed.year, parsed.season)
+                )
+                hint = parsed.work_season_candidate
+                self.assertEqual(number, hint.season if hint else None)
+                if hint:
+                    self.assertEqual(title, hint.title)
+
+    def test_library_root_and_extras_do_not_supply_new_season_evidence(self):
+        parser = MediaParserService()
+        parsed = parser.parse(context("22.mp4", "剧名 第二季"), resource_root="剧名 第二季")
+        self.assertIsNone(parsed.work_season_candidate)
+        self.assertEqual(22, parsed.episode_candidate)
+        for extra in ("Extras", "花絮", "Trailers"):
+            parsed = parser.parse(context("35高码.mp4", "Show", extra, "Season 02"))
+            self.assertIsNone(parsed.episode_candidate)
+            self.assertEqual("高码", parsed.version_tag)
+
+
 # More than fifty deliberately varied real-world-style cases. Expected values are
 # partial because absence is as meaningful as presence in a best-effort parser.
 CASES = (

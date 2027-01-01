@@ -29,8 +29,8 @@ function technicalTaskPointer(organizeTaskId: string | null): string {
 
 /**
  * One Files conclusion for a metadata-stage technical failure.  The backend
- * publishes no candidate and no reusable decision for this item, so the
- * overview, file detail, batch exclusion and ended read-only summary must all
+ * may have a confirmed work, but has no season/episode result or new candidate
+ * decision. The overview, file detail, batch exclusion and read-only summary must
  * name the same failed stage and the same real next step instead of falling
  * back to the raw generic failure message.
  */
@@ -39,6 +39,9 @@ export function metadataTechnicalFailureReason(
 ): string {
   if (item.analysis?.metadata?.errorCode === "catalog_pending") {
     return "LibreDMM 仍在处理该番号，未补查其他片库。该文件未进入执行，原文件未变更。";
+  }
+  if (item.analysis?.metadata?.identity != null && item.failure !== null) {
+    return `${item.failure.message}该文件未进入执行，原文件未变更。`;
   }
   return "分析阶段的元数据服务查询失败。该文件未进入执行，原文件未变更。";
 }
@@ -53,7 +56,9 @@ export function metadataTechnicalFailureNextStep(
       ? "请稍后从资源库文件页重新选择该文件发起整理。"
       : flowEnded
         ? "该整理工作已结束；请关闭本弹窗后从资源库文件页重新选择该文件发起新的整理。"
-        : "请检查已配置的 Metadata Provider 的连接、凭据与可用性。";
+        : item.analysis?.metadata?.identity != null && item.failure !== null
+          ? item.failure.nextAction
+          : "请检查已配置的 Metadata Provider 的连接、凭据与可用性。";
   return `${nextStep}${technicalTaskPointer(organizeTaskId)}`;
 }
 

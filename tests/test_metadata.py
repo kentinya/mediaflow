@@ -1568,6 +1568,30 @@ class DirectoryWorkIdentificationTests(unittest.TestCase):
         self.provider.get_tv.assert_not_called()
         self.provider.get_movie.assert_not_called()
 
+    def test_weak_number_checks_only_the_confirmed_series_within_the_same_budget(self):
+        self.provider.get_tv.return_value = replace(
+            self.provider.get_tv.return_value, season_numbers=(0, 4)
+        )
+        self.provider.get_season.return_value = MediaIdentity(
+            "tmdb",
+            self.tv.provider_id,
+            MediaType.TV,
+            "Season 4",
+            season=4,
+            episode_metadata=(EpisodeIdentity(35, "Episode 35"),),
+        )
+        result = self.identify(replace(self.policy, max_provider_requests=3))
+        self.assertEqual(MetadataIdentificationStatus.PROVIDER_ERROR, result.status)
+        self.assertEqual(self.tv.provider_id, result.identity.provider_id)
+        self.assertEqual((), result.identity.episodes)
+        self.provider.get_season.assert_not_called()
+
+        result = self.identify(replace(self.policy, max_provider_requests=4))
+        self.assertEqual(MetadataIdentificationStatus.MATCHED, result.status)
+        self.assertEqual((4, (35,)), (result.identity.season, result.identity.episodes))
+        self.provider.get_season.assert_called_once()
+        self.assertEqual((self.tv.provider_id, 4), self.provider.get_season.call_args.args[:2])
+
     def test_one_failed_search_cannot_promote_the_other_catalog(self):
         self.provider.search_movie.return_value = (self.movie,)
         self.provider.search_tv.side_effect = MetadataError(MetadataErrorCode.TIMEOUT, "timeout")
@@ -1617,56 +1641,57 @@ class EpisodeOnlyIdentificationTests(unittest.TestCase):
     def parse(filename):
         return MediaParserService().parse(FileContext("local", "source", filename, filename))
 
-    def test_selecting_a_work_does_not_infer_an_untagged_numeric_episode(self):
-        parsed = self.parse("55.mkv")
-        self.assertEqual((), parsed.episodes)
-        provider = SeasonRecordingProvider((self.candidate,), {"55": (55,)})
-        result = MetadataIdentificationService(
-            MetadataProviderRegistry((provider,))
-        ).identify_by_provider_id(self.recognition, "55", MediaType.TV, self.policy, parsed=parsed)
-        self.assertEqual(MetadataIdentificationStatus.MATCHED, result.status)
-        self.assertEqual((None, ()), (result.identity.season, result.identity.episodes))
-        self.assertEqual(["get_tv:55"], provider.calls)
-
-    def test_tagged_episode_checks_default_season_and_only_checks_explicit_season(self):
-        for episode, season, expected, reason in (
-            (5, None, 1, None),
-            (9, None, None, "第 1 季、第 2 季包含第 9 集"),
-            (12, None, None, "第 1 季没有第 12 集，第 2 季包含第 12 集"),
-            (77, None, None, "各季均找不到第 77 集"),
-            (9, 1, 1, None),
+    def test_numeric_episode_candidates_use_only_the_confirmed_season(self):
+        for filename, folder, seasons, expected, reason in (
+            ("22.mp4", "剧名/Season 02", (1, 2), (2, 22), None),
+            ("35高码.mp4", "别名 第二季", (1, 2), (2, 35), None),
+            ("22.mp4", "剧名", (0, 4), (4, 22), None),
+            ("22.mp4", "剧名", (1, 2), (None, None), "该剧有多季"),
+            ("22.mp4", "剧名", (0,), (None, None), "唯一常规季"),
+            ("22.mp4", "剧名", None, (None, None), "唯一常规季"),
+            ("22.mp4", "其他剧 第二季", (1, 2), (None, None), "该剧有多季"),
+            ("22.mp4", "剧名/Season 03", (1, 2), (None, None), "未列出第 3 季"),
+            ("22.mp4", "剧名/Season 02", (1, 2), (None, None), "缺少第 22 集"),
+            (
+                "剧名.S01E22.mp4",
+                "别名 第二季",
+                (1, 2),
+                (None, None),
+                "文件名标注第 1 季，作品目录标注第 2 季",
+            ),
+            ("剧名.E22.mp4", "别名 第二季", (1, 2), (2, 22), None),
+            ("剧名.S01E01-E30.mp4", "剧名", (1,), (None, None), "缺少第 3-30 集"),
         ):
-            with self.subTest(episode=episode, season=season):
-                transport = FakeTransport(
-                    (
-                        FakeResponse(
-                            200,
-                            {
-                                "id": 55,
-                                "name": "剧名",
-                                "seasons": [{"season_number": 2}, {"season_number": 1}],
-                            },
-                        ),
-                        FakeResponse(
-                            200,
-                            {
-                                "name": "Season 1",
-                                "episodes": [{"episode_number": n, "name": str(n)} for n in (5, 9)],
-                            },
-                        ),
-                        FakeResponse(
-                            200,
-                            {
-                                "name": "Season 2",
-                                "episodes": [
-                                    {"episode_number": n, "name": str(n)} for n in (9, 12)
-                                ],
-                            },
-                        ),
-                    )
+            with self.subTest(filename=filename, folder=folder, seasons=seasons, reason=reason):
+                path = f"library/{folder}/{filename}"
+                parsed = MediaParserService().parse(
+                    FileContext("local", "source", path, filename), resource_root="library"
                 )
-                provider = TMDBProvider(TMDBClient(config(), transport))
-                parsed = replace(self.parse(f"{episode:02}.mp4"), season=season)
+                fake = FakeProvider()
+                provider = Mock(wraps=fake, provider_id="tmdb", capabilities=fake.capabilities)
+                provider.get_tv.return_value = MediaIdentity(
+                    "tmdb",
+                    "55",
+                    MediaType.TV,
+                    "剧名",
+                    alternative_titles=("别名",),
+                    season_numbers=seasons,
+                )
+                available = (
+                    (35,)
+                    if reason and "22 集" in reason
+                    else ((1, 2) if filename.endswith("E01-E30.mp4") else (22, 35))
+                )
+                provider.get_season.side_effect = lambda pid, num, *args, **kwargs: MediaIdentity(
+                    "tmdb",
+                    pid,
+                    MediaType.TV,
+                    "Season",
+                    season=num,
+                    episode_metadata=tuple(
+                        EpisodeIdentity(number, str(number)) for number in available
+                    ),
+                )
                 result = MetadataIdentificationService(
                     MetadataProviderRegistry((provider,))
                 ).identify_by_provider_id(
@@ -1675,19 +1700,46 @@ class EpisodeOnlyIdentificationTests(unittest.TestCase):
                     MediaType.TV,
                     self.policy,
                     parsed=parsed,
-                    numeric_episode=episode,
-                    from_directory=True,
                 )
+                self.assertEqual(MetadataIdentificationStatus.MATCHED, result.status)
+                self.assertEqual("55", result.identity.provider_id)
+                self.assertEqual(expected, (result.identity.season, result.identity.episode))
                 if reason:
-                    self.assertEqual(MetadataIdentificationStatus.METADATA_MISMATCH, result.status)
-                    self.assertIsNone(result.identity)
-                    self.assertIn(reason, result.match.reasons[0])
+                    self.assertIn(reason, result.episode_issue)
+                    if "缺少第" not in reason:
+                        provider.get_season.assert_not_called()
                 else:
-                    self.assertEqual(MetadataIdentificationStatus.MATCHED, result.status)
-                    self.assertEqual(
-                        (expected, episode), (result.identity.season, result.identity.episode)
+                    self.assertIsNone(result.episode_issue)
+                    provider.get_season.assert_called_once_with(
+                        "55",
+                        expected[0],
+                        self.policy,
+                        force_refresh=False,
                     )
-                self.assertEqual(2 if season is not None else 3, len(transport.calls))
+
+    def test_season_lookup_timeout_keeps_work_but_not_a_plan_identity(self):
+        fake = FakeProvider()
+        provider = Mock(wraps=fake, provider_id="tmdb", capabilities=fake.capabilities)
+        provider.get_tv.return_value = MediaIdentity(
+            "tmdb", "55", MediaType.TV, "剧名", season_numbers=(2,)
+        )
+        provider.get_season.side_effect = MetadataError(MetadataErrorCode.TIMEOUT, "private detail")
+        result = MetadataIdentificationService(
+            MetadataProviderRegistry((provider,))
+        ).identify_by_provider_id(
+            self.recognition,
+            "55",
+            MediaType.TV,
+            self.policy,
+            parsed=self.parse("22.mp4"),
+        )
+        self.assertEqual(MetadataIdentificationStatus.PROVIDER_ERROR, result.status)
+        self.assertEqual(MetadataErrorCode.TIMEOUT, result.error.code)
+        self.assertEqual(
+            ("55", None, ()),
+            (result.identity.provider_id, result.identity.season, result.identity.episodes),
+        )
+        self.assertIsNone(result.episode_issue)
 
     def test_auto_queries_tv_and_verifies_the_requested_episode_in_the_effective_season(self):
         for marker, parsed_season, effective_season in (

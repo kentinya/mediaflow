@@ -116,6 +116,12 @@ class ParserError(ValueError):
 
 
 @dataclass(frozen=True)
+class WorkSeasonCandidate:
+    title: str
+    season: int
+
+
+@dataclass(frozen=True)
 class ParseResult:
     title_candidate: str
     year: int | None = None
@@ -146,6 +152,8 @@ class ParseResult:
     provider_id_candidates: tuple[tuple[str, str], ...] = field(default_factory=tuple)
     external_id_candidates: tuple[tuple[str, str], ...] = field(default_factory=tuple)
     nfo_path: str | None = None
+    episode_candidate: int | None = None
+    work_season_candidate: WorkSeasonCandidate | None = None
 
     @property
     def title_from_directory(self) -> bool:

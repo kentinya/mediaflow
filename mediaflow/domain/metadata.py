@@ -317,6 +317,7 @@ class MetadataIdentificationResult:
     query: str = ""
     error: MetadataError | None = None
     lookup_media_type: MediaType | None = None
+    episode_issue: str | None = None
 
     @property
     def recognition_type_id(self) -> str:

@@ -338,6 +338,7 @@ class MediaOrganizerService:
     ) -> MediaOrganizerItemResult:
         tracked_item = _admitted_item
         dispatched_item: PersistentTaskItem | None = None
+        strategy: StrategyTestResult | None = None
         try:
             # A first explicit selection establishes its own exact source
             # evidence from one live Storage stat before any Provider call, so
@@ -419,8 +420,10 @@ class MediaOrganizerService:
                 )
                 if refusal is not None:
                     return refusal
-            retry_outcome = self._retry_controller.execute(
-                lambda: self._run_read_only_strategy(
+
+            def analyze():
+                nonlocal strategy
+                strategy = self._run_read_only_strategy(
                     source,
                     resource_library=resource_library,
                     storage_path=storage_path,
@@ -429,7 +432,20 @@ class MediaOrganizerService:
                         if _directory_entries is not None
                         else None
                     ),
-                ),
+                )
+                metadata = strategy.metadata
+                if (
+                    metadata
+                    and metadata.status is MetadataIdentificationStatus.PROVIDER_ERROR
+                    and metadata.error
+                    and self._retry_policy.enabled
+                    and (category := classify_retryable_error(metadata.error))
+                ):
+                    raise RetrySignal(category)
+                return strategy
+
+            retry_outcome = self._retry_controller.execute(
+                analyze,
                 self._retry_policy,
                 stage="strategy",
                 cancellation_check=self._retry_cancellation_check,
@@ -780,7 +796,13 @@ class MediaOrganizerService:
         except RetryInterrupted:
             return MediaOrganizerItemResult(source, error="workflow retry interrupted")
         except RetryExhausted as error:
-            return self._failed(source, None, error, tracked_item, error.events)
+            return self._failed(
+                source,
+                strategy if strategy and strategy.metadata and strategy.metadata.identity else None,
+                error,
+                tracked_item,
+                error.events,
+            )
         except Exception as error:
             from mediaflow.application.task_runtime import TaskLockError
 
@@ -1327,14 +1349,6 @@ class MediaOrganizerService:
                 resource_library.library_id, resource_library.root_path
             ),
         )
-        if (
-            strategy.metadata
-            and strategy.metadata.status is MetadataIdentificationStatus.PROVIDER_ERROR
-            and strategy.metadata.error
-        ):
-            category = classify_retryable_error(strategy.metadata.error)
-            if category and self._retry_policy.enabled:
-                raise RetrySignal(category)
         return strategy
 
     def _log_retry(self, event: RetryEvent) -> None:

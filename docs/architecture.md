@@ -184,14 +184,23 @@ models. Provider calls support bounded timeouts, rate-limit handling, configured
 rules, language, region and optional proxy. Credentials and raw provider exceptions do not enter
 public evidence or logs.
 
-With a pinned TMDB policy that allows TV, organizing can resolve a series folder's
-`[tmdbid-…]` directly for an episodic source. Only there can a numeric filename stem supply an
-episode candidate, subordinate to explicit markers and NFO evidence. An explicit season is
-verified as given. Without one, the numeric episode must exist in season 1 and in no other season.
-For filenames with an episode/season-total pair, both file and folder titles must match the TMDB
-work, and the provider's episode lists must identify one eligible season with that total and
-episode. A title-only file requires one listed season with one listed episode; when both media
-types are eligible, a same-ID title match in both catalogs requires an operator choice.
+The parser keeps short numeric filename stems (optionally with an explicit version label)
+separate from explicit episode markers. A version label describes the name, not a measured bitrate. Independent season directories keep their existing
+meaning. A season suffix on a work directory is tentative until its stripped title matches
+the confirmed series or an alias. Numeric filenames do not establish a work or a media type.
+After existing search, tagged ID or operator selection confirms a TMDB series, verify the
+episode in its explicit season or, if no season is given, in the sole listed regular season
+using its actual number. Multiple regular seasons need a season hint; an unmarked special
+is not inferred. Conflicting season evidence identifies its sources without adopting a number.
+NFO's explicit episode takes precedence over a bare number, with any discrepancy recorded.
+A complete explicit episode range must verify every requested episode.
+For the tagged-folder episode/season-total pair, both file and folder titles must match the TMDB
+work and the provider's episode lists must identify one season with that total and episode.
+A title-only file requires one listed season with one listed episode; when both media types
+are eligible, a same-ID title match in both catalogs requires an operator choice.
+Once the work is confirmed, an unresolved tentative number, incomplete multi-episode file or
+related season lookup failure retains the work without producing an executable plan.
+Ordinary explicit single-episode mismatches retain the existing metadata correction.
 Naming refuses to render absent season/episode numbers required by the active templates.
 Only directories below the pinned ResourceLibrary root supply folder titles; a deliberately
 tagged root can still supply its explicit TMDB ID. Narrowing an Automation scan does not change
@@ -246,7 +255,7 @@ configured provider verifies the work and requested episodes.
 
 With an Auto MetadataPolicy, a parsed season or episode selects TV lookup; otherwise lookup is
 normally for a movie. An immediate work folder (or one above the immediate season folder) can
-supply the title for a weak filename. Short numeric/quality labels are not episodes, and a
+supply the title for a weak filename. Short numeric/quality labels are not work titles, and a
 leading zero-padded sort label before a Chinese title with a year can be removed for that query.
 Full numeric work titles are retained. Generic folders and the library root cannot supply work
 titles; a conflicting folder is not an alias for a reliable filename.
@@ -257,7 +266,7 @@ unique sufficiently supported title/year match and compatible details; plausible
 works use the existing candidate choice. A provider failure is not evidence against a type.
 A work-only TV match from the folder stays unready until verified season and episode evidence is
 available. Existing explicit query types, user choices and tagged ID paths take precedence.
-For a TV match with episodes, the provider
+For explicit episode markers outside the tentative-number path, the provider
 verifies them in the parsed season (including season 0), or season 1 if none was parsed. Naming
 uses the verified identity's season, without changing the parser evidence. Metadata correction
 starts from the lookup type that produced the finding.

@@ -155,6 +155,8 @@ def classify_failure(
         return missing_episode_fields_failure(strategy.naming_error)
     if _is_unstable(error, stage):
         return failure_explanation("unstable_source", durable="failed", retry_safe=True)
+    if _is_provider_strategy(strategy) and strategy.metadata.identity is not None:
+        return episode_lookup_failure(strategy.metadata.identity.title)
     if isinstance(error, MetadataError):
         return failure_explanation("provider_failure", durable="failed", retry_safe=True)
     if isinstance(error, RetryExhausted):
@@ -185,6 +187,15 @@ def classify_failure(
     if stage == "storage":
         return failure_explanation("storage_failure", retry_safe=True)
     return failure_explanation("workflow_failure")
+
+
+def episode_lookup_failure(title: str) -> FailureExplanation:
+    title = " ".join(title.replace("\x00", "").split())
+    return replace(
+        failure_explanation("provider_failure", retry_safe=True),
+        message=f"已匹配剧集《{title[:100]}》，TMDB 季集核对请求未完成。",
+        next_action="请检查 TMDB 连接或服务状态，再重新分析；无需重新选择作品。",
+    )
 
 
 def missing_episode_fields_failure(message: str) -> FailureExplanation:

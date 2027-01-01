@@ -15,7 +15,10 @@ from mediaflow.application.attachments import (
 )
 from mediaflow.application.conflict_resolution import ConflictResolver
 from mediaflow.application.duplicates import apply_hash_duplicate_detection
-from mediaflow.application.failure_explanation import missing_episode_fields_failure
+from mediaflow.application.failure_explanation import (
+    episode_lookup_failure,
+    missing_episode_fields_failure,
+)
 from mediaflow.application.media_parser import MediaParserService
 from mediaflow.application.metadata import MetadataProviderRegistry
 from mediaflow.application.organizer import OrganizePlanner, OrganizerExecutor
@@ -543,27 +546,29 @@ class ManualOrganizeItemAnalysis:
                 ),
             )
         metadata = strategy.metadata
-        if metadata is None or metadata.identity is None:
-            status = getattr(metadata, "status", None)
-            if status in {
-                MetadataIdentificationStatus.PROVIDER_ERROR,
-            }:
+        status = getattr(metadata, "status", None)
+        if status is MetadataIdentificationStatus.PROVIDER_ERROR:
+            if metadata.identity is not None:
+                failure = episode_lookup_failure(metadata.identity.title)
                 return _PreviewOutcome(
                     ManualPreviewItemStatus.UNAVAILABLE,
                     plan=self._partial_plan(strategy, item, type_policy),
-                    error=preview_error(
-                        getattr(metadata, "error", None) or "metadata provider unavailable"
-                    ),
-                    next_action=(
-                        "wait for LibreDMM to finish, then request new analysis for this file"
-                        if getattr(metadata.error, "code", None)
-                        is MetadataErrorCode.CATALOG_PENDING
-                        else "add credit to the Metadata Provider account, then rerun analysis"
-                        if getattr(metadata.error, "code", None)
-                        is MetadataErrorCode.BILLING_REQUIRED
-                        else "inspect the configured Metadata Provider, then rerun Preview"
-                    ),
+                    error=failure.encode(),
+                    next_action=failure.next_action,
                 )
+            return _PreviewOutcome(
+                ManualPreviewItemStatus.UNAVAILABLE,
+                plan=self._partial_plan(strategy, item, type_policy),
+                error=preview_error(metadata.error or "metadata provider unavailable"),
+                next_action=(
+                    "wait for LibreDMM to finish, then request new analysis for this file"
+                    if getattr(metadata.error, "code", None) is MetadataErrorCode.CATALOG_PENDING
+                    else "add credit to the Metadata Provider account, then rerun analysis"
+                    if getattr(metadata.error, "code", None) is MetadataErrorCode.BILLING_REQUIRED
+                    else "inspect the configured Metadata Provider, then rerun Preview"
+                ),
+            )
+        if metadata is None or metadata.identity is None:
             if status in {
                 MetadataIdentificationStatus.NEED_CONFIRM,
                 MetadataIdentificationStatus.AMBIGUOUS,

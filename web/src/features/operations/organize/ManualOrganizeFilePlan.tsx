@@ -420,7 +420,11 @@ export function ManualOrganizeFilePlan({
               <dt>技术阶段</dt>
               <dd>元数据分析</dd>
               <dt>元数据服务</dt>
-              <dd>Metadata Provider 请求未完成，未返回可用候选。</dd>
+              <dd>
+                {item.analysis?.metadata?.identity != null
+                  ? item.failure.message
+                  : "Metadata Provider 请求未完成，未返回可用候选。"}
+              </dd>
               <dt>已知影响</dt>
               <dd>
                 当前文件未生成可确认方案，不能纳入本次整理；没有修改任何文件。

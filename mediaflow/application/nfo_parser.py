@@ -341,6 +341,14 @@ def merge_nfo(parsed: ParseResult, nfo: NfoParseResult, nfo_path: str | None = N
                     "NFO and filename/path episodes conflict",
                 )
             )
+        if parsed.episode_candidate is not None and nfo.episodes != (parsed.episode_candidate,):
+            warnings.append(
+                ParseWarning(
+                    ParseWarningCode.CONFLICTING_NFO_EPISODE,
+                    f"文件名提示第 {parsed.episode_candidate} 集，与同名 NFO 的明确集号不一致；"
+                    "按同名 NFO 核对。",
+                )
+            )
         episodes = nfo.episodes
         evidence.append(
             ParseEvidence(

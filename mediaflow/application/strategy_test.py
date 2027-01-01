@@ -645,7 +645,6 @@ class StrategyTestRunner:
                 and metadata_policy.allows_media_type(MediaType.TV)
                 else None
             )
-            numeric_episode = tagged.numeric_episode if tagged is not None else None
             inference = tagged.inference if tagged is not None else None
 
             def identify_selected(provider_id, media_type, *, missing_identity_is_mismatch):
@@ -660,7 +659,6 @@ class StrategyTestRunner:
                     metadata_policy,
                     parsed=parsed,
                     missing_identity_is_mismatch=missing_identity_is_mismatch,
-                    numeric_episode=numeric_episode,
                 )
 
             if metadata_correction is not None:
@@ -749,7 +747,6 @@ class StrategyTestRunner:
                     metadata_policy,
                     parsed=parsed,
                     missing_identity_is_mismatch=True,
-                    numeric_episode=numeric_episode,
                     from_directory=True,
                 )
             elif (
@@ -778,12 +775,30 @@ class StrategyTestRunner:
         naming = None
         naming_error = None
         naming_error_code = None
-        if (show_naming or show_plan) and resolved and metadata and metadata.identity:
+        if (
+            (show_naming or show_plan)
+            and resolved
+            and metadata
+            and metadata.identity
+            and metadata.status is not MetadataIdentificationStatus.PROVIDER_ERROR
+        ):
             try:
+                if metadata.episode_issue:
+                    title = " ".join(metadata.identity.title.replace("\x00", "").split())
+                    raise NamingError(
+                        NamingErrorCode.MISSING_EPISODE_FIELDS,
+                        f"已匹配剧集《{title[:100]}》。{metadata.episode_issue}",
+                    )
                 if (
                     (live_metadata or durable_identity is not None)
-                    and metadata_policy.query_type is MediaQueryType.AUTO
-                    and parsed.title_from_directory
+                    and (
+                        (
+                            metadata_policy.query_type is MediaQueryType.AUTO
+                            and parsed.title_from_directory
+                        )
+                        or parsed.episode_candidate is not None
+                        or parsed.work_season_candidate is not None
+                    )
                     and metadata.identity.media_type is MediaType.TV
                     and not metadata.identity.episodes
                 ):

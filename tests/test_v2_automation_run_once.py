@@ -835,7 +835,7 @@ class RunOnceApiTests(unittest.TestCase):
                         self.assertEqual("胡越的故事+投奔怒海 2in1", decision["query"])
                         self.assertIn("两部作品", decision["reason"])
 
-    def test_resident_run_once_and_files_verify_tagged_tv_episodes(self):
+    def test_files_run_once_and_due_verify_tv_episode_evidence(self):
         from mediaflow.infrastructure.tmdb import HttpxTransport
         from tests.resident_entry_fixtures import run_resident_step
         from tests.test_metadata import FakeResponse
@@ -862,6 +862,9 @@ class RunOnceApiTests(unittest.TestCase):
             91: ("NFO 季集", {3: (6,)}),
             92: ("错误编号", {1: (1,)}),
             93: ("定时整理", {3: (1, 2)}),
+            94: ("普通档案", {1: (22,), 2: (22, 35)}),
+            95: ("午夜档案", {0: (22,), 4: (22,)}),
+            96: ("连接中断", {2: (22,)}),
         }
         success = {
             "山间来信 (2020) [tmdbid-81]/山间来信 1080P 20_21 - 国语中字.mp4": (81, 3, 20),
@@ -869,21 +872,28 @@ class RunOnceApiTests(unittest.TestCase):
             "潮汐 后篇 [tmdbid-83]/潮汐 后篇.mp4": (83, 4, 7),
             "明确季集 [tmdbid-90]/明确季集 S02E04 20_21.mp4": (90, 2, 4),
             "NFO 季集 [tmdbid-91]/NFO 季集 S02E04 20_21.mp4": (91, 3, 6),
+            "普通档案 (2020)/Season 02/22.mp4": (94, 2, 22),
+            "普通档案 (2020) 第二季/35高码.mp4": (94, 2, 35),
         }
         corrections = {
             "同名作品 [tmdbid-84]/同名作品.mp4": "同名电影与剧集",
             "错认标题 [tmdbid-85]/错认标题.mp4": "标题不匹配",
-            "多季档案 [tmdbid-86]/多季档案 1080P 20_21.mp4": "有多季共 21 集",
-            "集数不符 [tmdbid-87]/集数不符 1080P 20_21.mp4": "没有共 21 集",
-            "整季合并 [tmdbid-88]/整季合并 S01E01-E30.mp4": "missing episode(s) 5-7",
             "错误编号 [tmdbid-92]/错误编号 1080P 21_20.mp4": "集号与全季集数无效",
         }
         failure = "查询失败 [tmdbid-89]/查询失败 1080P 1_1.mp4"
-        for relative in (*success, *corrections, failure):
+        confirmed_unready = {
+            "多季档案 [tmdbid-86]/多季档案 1080P 20_21.mp4": ("86", "有多季共 21 集"),
+            "集数不符 [tmdbid-87]/集数不符 1080P 20_21.mp4": ("87", "没有共 21 集"),
+            "整季合并 [tmdbid-88]/整季合并 S01E01-E30.mp4": ("88", "缺少第 5-7 集"),
+            "普通档案 (2020)/22.mp4": ("94", "该剧有多季"),
+            "连接中断 (2020)/Season 02/22.mp4": ("96", "TMDB 季集核对请求未完成"),
+        }
+        for relative in (*success, *corrections, *confirmed_unready, failure):
             self.media(f"Automatic/{relative}")
         for relative in tuple(success)[:3]:
             self.media(f"Files/{relative}")
         self.media("Scheduled/定时整理 [tmdbid-93]/定时整理 1080P 2_2.mp4")
+        self.media("Scheduled/午夜档案 (2020)/22.mp4")
         nfo = next(relative for relative in success if relative.startswith("NFO"))
         (self.source_root / "Automatic" / nfo).with_suffix(".nfo").write_text(
             "<episodedetails><showtitle>NFO 季集</showtitle><season>3</season>"
@@ -897,7 +907,13 @@ class RunOnceApiTests(unittest.TestCase):
             route = url.split("/3/", 1)[1]
             calls.append(route)
             kind, key, *season_route = route.split("/")
-            key = int(key)  # No title search is allowed for these inputs.
+            if kind == "search":
+                query = params["query"]
+                identity = next((pid for pid in (94, 95, 96) if fixtures[pid][0] == query), None)
+                self.assertIsNotNone(identity, query)
+                rows = [{"id": identity, "name": query, "first_air_date": "2020-01-01"}]
+                return FakeResponse(200, {"results": rows if key == "tv" else []})
+            key = int(key)
             title, seasons = fixtures[key]
             if kind == "movie":
                 self.assertIn(key, (82, 83, 84, 85))
@@ -918,6 +934,8 @@ class RunOnceApiTests(unittest.TestCase):
                 )
             if key == 89:
                 return FakeResponse(403, {})
+            if key == 96:
+                return FakeResponse(503, {})
             season = int(season_route[-1])
             return FakeResponse(
                 200,
@@ -1061,6 +1079,15 @@ class RunOnceApiTests(unittest.TestCase):
                     self.assertIn(reason, recovery["decision"]["reason"])
                     self.assertEqual("none", recovery["checkpoint"]["effects"]["certainty"])
                     self.assertTrue((self.source_root / "Automatic" / path).is_file())
+            for path, (provider_id, reason) in confirmed_unready.items():
+                with self.subTest(path=path):
+                    result = results[path]
+                    self.assertEqual(
+                        ("failed", "none", provider_id),
+                        (result.status, result.effect_certainty, result.provider_id),
+                    )
+                    self.assertIn(reason, result.error)
+                    self.assertTrue((self.source_root / "Automatic" / path).is_file())
             self.assertEqual("failed", items[failure].status.value)
             self.assertTrue((self.source_root / "Automatic" / failure).is_file())
 
@@ -1074,10 +1101,15 @@ class RunOnceApiTests(unittest.TestCase):
             ]
             code, output = run_resident_step("worker", bootstrap)
             self.assertEqual(0, code, output)
-            (result,) = value.repository.list_results(scheduled.task_id)
-            self.assertTrue(result.primary_completed, result)
-            self.assertEqual("93", result.provider_id)
-            self.assertEqual(filename(93, 3, 2), Path(result.destination_path).name)
+            scheduled_results = {
+                row.provider_id: row for row in value.repository.list_results(scheduled.task_id)
+            }
+            self.assertEqual({"93", "95"}, set(scheduled_results))
+            for key, season, episode in ((93, 3, 2), (95, 4, 22)):
+                result = scheduled_results[str(key)]
+                self.assertTrue(result.primary_completed, result)
+                self.assertEqual(filename(key, season, episode), Path(result.destination_path).name)
+            self.assertNotIn("tv/95/season/0", calls)
 
     def test_move_result_write_failure_keeps_the_effect_across_worker_restart(self):
         source = self.media("Movies/One.2001.mkv")

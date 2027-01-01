@@ -16,6 +16,7 @@ from mediaflow.domain.parser import (
     ParseResult,
     ParseWarning,
     ParseWarningCode,
+    WorkSeasonCandidate,
 )
 
 
@@ -131,6 +132,10 @@ CHINESE_EPISODE = re.compile(
 SEASON_DIRECTORY = re.compile(
     rf"(?:season[ ._-]*|s)0*(?P<latin_season>\d{{1,2}})|{_CHINESE_SEASON}", re.IGNORECASE
 )
+_WORK_SEASON_SUFFIX = re.compile(
+    rf" +(?:season *|s)0*(?P<latin_season>[0-9]{{1,2}})$| *{_CHINESE_SEASON}$",
+    re.IGNORECASE,
+)
 MALFORMED_EPISODE = re.compile(r"(?i)(?:S\d{1,2}E(?!\d)|SXXE\d|S\d{1,2}EXX)")
 GENERIC_DIRECTORIES = {
     "download",
@@ -157,7 +162,15 @@ GENERIC_DIRECTORIES = {
     "合集",
     "花絮",
 }
-_WEAK_WORK_TITLE = re.compile(r"(?:[0-9]{1,3}|[0-9]{1,4}[ ._-]*(?:高码率?|低码率?))")
+_NUMBERED_VERSION = r"高码率?|低码率?"
+_WEAK_WORK_TITLE = re.compile(rf"(?:[0-9]{{1,3}}|[0-9]{{1,4}}[ ._-]*(?:{_NUMBERED_VERSION}))")
+_NUMBERED_EPISODE = re.compile(
+    rf"(?P<episode>[0-9]{{1,3}})(?:[ ._-]*(?P<version>{_NUMBERED_VERSION}))?"
+)
+_EXTRA_DIRECTORY = re.compile(
+    r"(?:extras?|bonus(?: features)?|featurettes?|specials|samples?|trailers?|花絮|预告片?)",
+    re.IGNORECASE,
+)
 _ORDERED_FOLDER_TITLE = re.compile(r"^0[1-9][ ._-]*(?=[\u3400-\u9fff])")
 _STAGING_DIRECTORY = re.compile(r"\.cinedock-[0-9a-f]{12}", re.IGNORECASE)
 _TMDB_DIRECTORY_ID = re.compile(r"\[tmdbid-([1-9][0-9]{0,9})\]", re.IGNORECASE)
@@ -338,8 +351,33 @@ class FilenameParser:
                     ParseEvidence(field, value, EvidenceSource.FILENAME, EvidenceConfidence.HIGH)
                 )
 
+        episode_candidate = None
+        # Match the entire original stem, not a number left after stripping
+        # release annotations, title text or compound episode notation.
+        numbered = _NUMBERED_EPISODE.fullmatch(PurePosixPath(original).stem)
+        if numbered:
+            number = int(numbered["episode"])
+            if number > 0 and number not in {480, 576, 720}:
+                episode_candidate = number
+                evidence.append(
+                    ParseEvidence(
+                        "episode_candidate",
+                        str(number),
+                        EvidenceSource.FILENAME,
+                        EvidenceConfidence.LOW,
+                    )
+                )
+            if version := numbered["version"]:
+                versions = (version, *versions)
+                evidence.append(
+                    ParseEvidence(
+                        "version_tag", version, EvidenceSource.FILENAME, EvidenceConfidence.HIGH
+                    )
+                )
+
         return ParseResult(
             title_candidate=title,
+            episode_candidate=episode_candidate,
             year=year,
             season=episode.season,
             episode=episode.episodes[0] if episode.episodes else None,
@@ -457,6 +495,8 @@ class PathParseResult:
     year: int | None = None
     season: int | None = None
     evidence: tuple[ParseEvidence, ...] = ()
+    work_season_candidate: WorkSeasonCandidate | None = None
+    in_extras: bool = False
 
 
 class PathParser:
@@ -465,6 +505,10 @@ class PathParser:
 
     def parse(self, context: FileContext, *, resource_root: str | None = None) -> PathParseResult:
         directories = _work_directories(context, resource_root)
+        in_extras = any(
+            _EXTRA_DIRECTORY.fullmatch(FilenameNormalizer.normalize(directory))
+            for directory in directories
+        )
         directories = tuple(
             value
             for value in directories
@@ -489,7 +533,34 @@ class PathParser:
         title_directory = directories[-1] if directories else ""
         if SEASON_DIRECTORY.fullmatch(FilenameNormalizer.normalize(title_directory)):
             title_directory = directories[-2] if len(directories) >= 2 else ""
+        work_season = None
         title, year = self.work_title(title_directory)
+        if not in_extras:
+            cleaned, _ = _release_texts(_TMDB_DIRECTORY_ID.sub("", title_directory))
+            normalized = FilenameNormalizer.normalize(cleaned)
+            season_label = normalized
+            suffix = _WORK_SEASON_SUFFIX.search(season_label)
+            if suffix is None and year is not None:
+                # Also accept a season marker immediately before the recognized year.
+                season_label = title
+                suffix = _WORK_SEASON_SUFFIX.search(season_label)
+            if suffix and suffix.start():
+                base_title, base_year = self.work_title(season_label[: suffix.start()])
+                base_year = base_year or year
+                if usable_work_title(base_title, year=base_year):
+                    number = _season_number(suffix["latin_season"] or suffix["season"])
+                    if base_year is not None:
+                        base_title = _ORDERED_FOLDER_TITLE.sub("", base_title, count=1)
+                    work_season = WorkSeasonCandidate(base_title, number)
+                    evidence.append(
+                        ParseEvidence(
+                            "season_candidate",
+                            str(number),
+                            EvidenceSource.PARENT_DIRECTORY,
+                            EvidenceConfidence.LOW,
+                        )
+                    )
+                    title, year = base_title, base_year
         if not usable_work_title(title, year=year) or SEASON_DIRECTORY.fullmatch(
             FilenameNormalizer.normalize(title_directory)
         ):
@@ -509,7 +580,7 @@ class PathParser:
                     "year", str(year), EvidenceSource.PARENT_DIRECTORY, EvidenceConfidence.MEDIUM
                 )
             )
-        return PathParseResult(title, year, season, tuple(evidence))
+        return PathParseResult(title, year, season, tuple(evidence), work_season, in_extras)
 
     def work_title(self, directory: str) -> tuple[str, int | None]:
         title_stem, _ = _release_texts(directory)
@@ -613,7 +684,14 @@ class ParseResultMerger:
             alternative_title_candidates=tuple(dict.fromkeys(alternatives)),
             year=year,
             season=season,
-            evidence=filename.evidence + path_evidence,
+            episode_candidate=None if path.in_extras else filename.episode_candidate,
+            work_season_candidate=path.work_season_candidate,
+            evidence=tuple(
+                item
+                for item in filename.evidence
+                if not path.in_extras or item.field != "episode_candidate"
+            )
+            + path_evidence,
             warnings=tuple(dict.fromkeys(warnings)),
         )
 
@@ -641,7 +719,6 @@ class TaggedEpisodeInference:
 @dataclass(frozen=True)
 class TaggedTVDirectory:
     provider_id: str
-    numeric_episode: int | None = None
     inference: TaggedEpisodeInference | None = None
 
 
@@ -663,11 +740,9 @@ def tagged_tv_directory(
     if len(ids) != 1:
         return None
     provider_id = ids.pop()
-    if parsed.episodes:
+    if parsed.episodes or parsed.episode_candidate is not None:
         return TaggedTVDirectory(provider_id)
     stem = PurePosixPath(parsed.original_filename).stem
-    if re.fullmatch(r"[0-9]{1,4}", stem):
-        return TaggedTVDirectory(provider_id, numeric_episode=int(stem))
     if any(warning.code is ParseWarningCode.MALFORMED_EPISODE for warning in parsed.warnings):
         return None
     directory_title = ""
@@ -677,9 +752,10 @@ def tagged_tv_directory(
         and len(directories) + index == 0
     )
     if not tagged_root:
-        directory_title, _ = PathParser(ParserOptions()).work_title(
-            _TMDB_DIRECTORY_ID.sub("", directory)
-        )
+        if parsed.work_season_candidate:
+            directory_title = parsed.work_season_candidate.title
+        else:
+            directory_title, _ = PathParser().work_title(_TMDB_DIRECTORY_ID.sub("", directory))
     pairs = tuple(_EPISODE_TOTAL.finditer(stem))
     if pairs:
         # A second pair is not an episode range or evidence for either number.

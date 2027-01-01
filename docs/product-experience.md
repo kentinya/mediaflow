@@ -203,8 +203,12 @@ resulting exact summary must be reviewed before confirmation. Exact-number polic
 matched catalog. If a file has neither a usable work title nor a TMDB reference, supply the title in
 metadata correction; the ResourceLibrary root is not used as a search title.
 When a weak filename borrows a work title from its folder, Auto can check both movie and TV
-results. Choose the work if both types fit. If the series is known but its season and episode
-are not, add the season/episode markers or a matching NFO before requesting a new analysis.
+results. Choose the work if both types fit. Once the series is confirmed, an episode-only
+filename can use a season folder or the series' only regular season, after checking the episode
+against the provider. The review keeps the work and explains a missing number, conflicting
+evidence or a failed provider lookup separately. Add the missing season/episode markers or a
+matching NFO before reanalysis; a failed lookup does not require choosing the work again.
+Alternate versions remain separate files and use the ordinary target-conflict workflow.
 Ordinary and FC2 numbers can use the same LibreDMM or multi-catalog policy.
 When LibreDMM returns several works for a number, choose the correct work and reanalyze.
 When no exact number matches, enter one number in the existing metadata correction form and

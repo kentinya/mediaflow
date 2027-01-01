@@ -307,6 +307,9 @@ _DIRECTORY_WORKS = (
     MediaCandidate("tmdb", "852", MediaType.MOVIE, "归途", year=2017),
     MediaCandidate("tmdb", "853", MediaType.MOVIE, "1917", year=2019),
     MediaCandidate("tmdb", "854", MediaType.MOVIE, "2001 太空漫游", year=1968),
+    MediaCandidate("tmdb", "855", MediaType.TV, "雾港", year=2022),
+    MediaCandidate("tmdb", "856", MediaType.TV, "灯塔笔记", year=2023),
+    MediaCandidate("tmdb", "857", MediaType.TV, "迟到的信", year=2024),
 )
 DIRECTORY_WORK_FILES = {
     "DirectoryWorks/剧集/02红色2014.[4Kx264]【242.62GB】豆瓣9.2[hongse]/22.mp4": "红色",
@@ -316,6 +319,24 @@ DIRECTORY_WORK_FILES = {
     "DirectoryWorks/1917 (2019)/独立作品.2019.mp4": "1917",
     "DirectoryWorks/无关作品 (2024)/1917 (2019).mp4": "1917",
     "DirectoryWorks/无关作品 (2024)/2001 太空漫游 (1968).mp4": "2001",
+}
+
+
+SEASON_CANDIDATE_FILES = {
+    "SeasonCandidates/雾港 (2022)/Season 02/22.mp4": "雾港",
+    "SeasonCandidates/雾港 (2022) 第二季/35.mp4": "雾港",
+    "SeasonCandidates/雾港 (2022) 第二季/35高码.mp4": "雾港",
+    "SeasonCandidates/雾港 (2022)/22.mp4": "雾港",
+    "SeasonCandidates/雾港 (2022) 第二季/雾港.2022.S01E22.mp4": "雾港",
+    "SeasonCandidates/雾港 (2022)/Season 02/99.mp4": "雾港",
+    "SeasonCandidates/灯塔笔记 (2023)/22.mp4": "灯塔笔记",
+    "SeasonCandidates/迟到的信 (2024) 第二季/22.mp4": "迟到的信",
+    "SeasonCandidateConflict/雾港 (2022) 第二季/35高码.mp4": "雾港",
+}
+_CANDIDATE_SEASONS = {
+    "855": {1: (22,), 2: (22, 35)},
+    "856": {0: (22,), 4: (22,)},
+    "857": {2: (22,)},
 }
 
 
@@ -428,12 +449,31 @@ class _SeasonProbeMetadataProvider(_YearSensitiveMetadataProvider):
         if provider_id in _BILINGUAL_IDS:
             return self._bilingual.get_tv(provider_id, policy, **kwargs)
         identity = super().get_tv(provider_id, policy, **kwargs)
+        if provider_id in _CANDIDATE_SEASONS:
+            return dataclasses.replace(
+                identity, season_numbers=tuple(_CANDIDATE_SEASONS[provider_id])
+            )
         if provider_id == _TAGGED_EPISODE_WORK.provider_id:
             self.search_calls.append({"providerId": provider_id})
             return dataclasses.replace(identity, season_numbers=(1, 2))
         return identity
 
     def get_season(self, provider_id, season, policy=None, **kwargs):
+        if provider_id in _CANDIDATE_SEASONS:
+            self.search_calls.append({"providerId": provider_id, "season": season})
+            if provider_id == "857":
+                raise MetadataError(MetadataErrorCode.TIMEOUT, "fixture season request timed out")
+            return MediaIdentity(
+                "tmdb",
+                provider_id,
+                MediaType.TV,
+                f"Season {season}",
+                season=season,
+                episode_metadata=tuple(
+                    EpisodeIdentity(number, f"Episode {number}")
+                    for number in _CANDIDATE_SEASONS[provider_id][season]
+                ),
+            )
         if provider_id in {"112217", _TAGGED_EPISODE_WORK.provider_id}:
             self.search_calls.append({"providerId": provider_id, "season": season})
             if season not in {1, 2}:
@@ -680,7 +720,7 @@ def build_managed_state(
         source_file = total_root / name
         source_file.write_bytes(b"tagged episode total fixture")
         os.utime(source_file, (old_time, old_time))
-    for relative_path in DIRECTORY_WORK_FILES:
+    for relative_path in (*DIRECTORY_WORK_FILES, *SEASON_CANDIDATE_FILES):
         fixture_file = source_root / relative_path
         fixture_file.parent.mkdir(parents=True, exist_ok=True)
         fixture_file.write_bytes(b"directory work synthetic media")
@@ -1186,6 +1226,16 @@ def build_managed_state(
                         "children": [
                             {"field": "path", "operator": "contains", "value": "/EpisodeProbe/"},
                             {"field": "path", "operator": "contains", "value": "/DirectoryWorks/"},
+                            {
+                                "field": "path",
+                                "operator": "contains",
+                                "value": "/SeasonCandidates/",
+                            },
+                            {
+                                "field": "path",
+                                "operator": "contains",
+                                "value": "/SeasonCandidateConflict/",
+                            },
                         ],
                     },
                 }

@@ -17,6 +17,7 @@ from mediaflow.domain.metadata import (
     CandidateScore,
     CatalogChoiceRequired,
     MediaCandidate,
+    MediaIdentity,
     MediaQueryType,
     MediaType,
     MetadataError,
@@ -557,7 +558,8 @@ class MetadataIdentificationService:
             title_parts = _bilingual_title_parts(parsed.title_candidate)
             year_evidence_only = required_season and not manual_search
             # Keep enough calls to adopt a match, including its required season check.
-            reserve_requests = 2 if media_type is MediaType.TV and parsed.episodes else 1
+            needs_season_lookup = bool(parsed.episodes or parsed.episode_candidate is not None)
+            reserve_requests = 2 if media_type is MediaType.TV and needs_season_lookup else 1
             search_english = (
                 getattr(provider, "search_english", None)
                 if not manual_search and _is_english_title(parsed.title_candidate)
@@ -641,7 +643,7 @@ class MetadataIdentificationService:
                     # A TV match still needs its season verification/identity
                     # lookup after enrichment; S02+ validation reserves its own
                     # explicit season-plus-identity budget in its own branch.
-                    reserve_requests=1 if media_type is MediaType.TV and parsed.episodes else 0,
+                    reserve_requests=1 if media_type is MediaType.TV and needs_season_lookup else 0,
                 )
                 match = self._matcher.match(scoring_parsed, candidates, effective_policy)
             if (
@@ -650,6 +652,7 @@ class MetadataIdentificationService:
                 and media_type_override is None
                 and parsed.year is None
                 and parsed.episodes
+                and (parsed.work_season_candidate is None or parsed.season is not None)
                 and match.candidate_scores
             ):
                 best = match.candidate_scores[0]
@@ -713,23 +716,6 @@ class MetadataIdentificationService:
                 identity = provider.get_tv(
                     match.best_candidate.provider_id, effective_policy, force_refresh=force_refresh
                 )
-            if media_type is MediaType.TV:
-                verification = self._verify_episodes(
-                    provider, identity, parsed, effective_policy, force_refresh, consume_request
-                )
-                if verification.identity is None:
-                    return MetadataIdentificationResult(
-                        MetadataIdentificationStatus.METADATA_MISMATCH,
-                        recognition.recognition_type,
-                        match=replace(
-                            match,
-                            reasons=tuple(match.reasons)
-                            + ((verification.reason,) if verification.reason else ()),
-                        ),
-                        query=parsed.title_candidate,
-                        lookup_media_type=media_type,
-                    )
-                identity = verification.identity
             identity = replace(
                 identity,
                 regional_release_date=match.best_candidate.regional_release_date,
@@ -737,7 +723,7 @@ class MetadataIdentificationService:
                 matched_by="candidate_matcher",
                 recognition_type_id=recognition.recognition_type.type_id,
             )
-            return MetadataIdentificationResult(
+            result = MetadataIdentificationResult(
                 MetadataIdentificationStatus.MATCHED,
                 recognition.recognition_type,
                 identity,
@@ -745,6 +731,17 @@ class MetadataIdentificationService:
                 parsed.title_candidate,
                 lookup_media_type=media_type,
             )
+            if media_type is MediaType.TV:
+                return self._verify_confirmed_tv(
+                    result,
+                    provider,
+                    parsed,
+                    effective_policy,
+                    force_refresh,
+                    consume_request,
+                    expected_id=match.best_candidate.provider_id,
+                )
+            return result
         except MetadataError as error:
             return MetadataIdentificationResult(
                 MetadataIdentificationStatus.PROVIDER_ERROR,
@@ -857,11 +854,7 @@ class MetadataIdentificationService:
                 ),
                 query=query.title_candidate,
             )
-        if selected.media_type is MediaType.TV:
-            identity = self._verify_episodes(
-                provider, identity, query, policy, force_refresh, consume_request
-            ).identity
-        return MetadataIdentificationResult(
+        result = MetadataIdentificationResult(
             MetadataIdentificationStatus.MATCHED,
             recognition.recognition_type,
             replace(
@@ -881,6 +874,17 @@ class MetadataIdentificationService:
             query.title_candidate,
             lookup_media_type=selected.media_type,
         )
+        if selected.media_type is MediaType.TV:
+            return self._verify_confirmed_tv(
+                result,
+                provider,
+                parsed,
+                policy,
+                force_refresh,
+                consume_request,
+                expected_id=selected.provider_id,
+            )
+        return result
 
     def _resolve_provider(self, provider_id: str) -> MetadataProvider:
         try:
@@ -1191,7 +1195,7 @@ class MetadataIdentificationService:
                 matched_by="candidate_matcher",
                 recognition_type_id=recognition.recognition_type.type_id,
             )
-            return MetadataIdentificationResult(
+            result = MetadataIdentificationResult(
                 MetadataIdentificationStatus.MATCHED,
                 recognition.recognition_type,
                 identity,
@@ -1210,6 +1214,11 @@ class MetadataIdentificationService:
                 ),
                 parsed.title_candidate,
             )
+            if _has_number_candidates(parsed, policy):
+                conflict, _ = _candidate_season_hint(parsed, identity)
+                if conflict:
+                    return _with_episode_verification(result, _EpisodeVerification(None, conflict))
+            return result
         return MetadataIdentificationResult(
             MetadataIdentificationStatus.METADATA_MISMATCH,
             recognition.recognition_type,
@@ -1409,16 +1418,22 @@ class MetadataIdentificationService:
                 return mismatch(
                     "目录、文件名与 TMDB 作品标题不匹配，或找不到该作品，请核对 TMDB ID。"
                 )
+            conflict, hinted_season = _candidate_season_hint(parsed, tv)
+            if parsed.work_season_candidate is not None and conflict:
+                return _with_episode_verification(matched(tv), _EpisodeVerification(None, conflict))
+            season_evidence = (
+                replace(parsed, season=hinted_season) if parsed.season is None else parsed
+            )
             verification = self._verify_tagged_episode_inference(
                 provider,
                 tv,
-                parsed,
+                season_evidence,
                 policy,
                 inference,
                 policy.max_provider_requests - 1 - int(check_movie),
             )
             if verification.identity is None:
-                return mismatch(verification.reason)
+                return _with_episode_verification(matched(tv), verification)
             identity = verification.identity
             reason = (
                 f"TMDB 仅列出第 {identity.season} 季第 {identity.episode} 集。"
@@ -1493,7 +1508,6 @@ class MetadataIdentificationService:
         force_refresh: bool = False,
         parsed: ParseResult | None = None,
         missing_identity_is_mismatch: bool = False,
-        numeric_episode: int | None = None,
         from_directory: bool = False,
     ) -> MetadataIdentificationResult:
         if recognition.recognition_type is None:
@@ -1512,42 +1526,24 @@ class MetadataIdentificationService:
                 raise MetadataError(
                     MetadataErrorCode.MALFORMED_RESPONSE, "Provider returned a different work"
                 )
-            if parsed is not None and media_type is MediaType.TV:
-                if numeric_episode is not None and not parsed.episodes:
-                    episode = parsed.episode if parsed.episode is not None else numeric_episode
-                    parsed = replace(parsed, episode=episode, episodes=(episode,))
-                verification = (
-                    self._verify_default_season(provider, identity, parsed, policy, force_refresh)
-                    if numeric_episode is not None and parsed.season is None
-                    else self._verify_episodes(
-                        provider, identity, parsed, policy, force_refresh, None
-                    )
-                )
-                if verification.identity is None:
-                    return MetadataIdentificationResult(
-                        MetadataIdentificationStatus.METADATA_MISMATCH,
-                        recognition.recognition_type,
-                        match=CandidateMatchResult(
-                            CandidateMatchStatus.NOT_FOUND,
-                            reasons=((verification.reason,) if verification.reason else ()),
-                        ),
-                        query=provider_id,
-                        lookup_media_type=media_type,
-                    )
-                identity = verification.identity
             identity = replace(
                 identity,
                 confidence=100,
                 matched_by="directory_tmdb_id" if from_directory else "manual_provider_id",
                 recognition_type_id=recognition.recognition_type.type_id,
             )
-            return MetadataIdentificationResult(
+            result = MetadataIdentificationResult(
                 MetadataIdentificationStatus.MATCHED,
                 recognition.recognition_type,
-                identity=identity,
+                identity,
                 query=provider_id,
                 lookup_media_type=media_type,
             )
+            if parsed is not None and media_type is MediaType.TV:
+                return self._verify_confirmed_tv(
+                    result, provider, parsed, policy, force_refresh, None, expected_id=provider_id
+                )
+            return result
         except MetadataError as error:
             if error.code is MetadataErrorCode.NOT_FOUND and missing_identity_is_mismatch:
                 reason = (
@@ -1570,74 +1566,220 @@ class MetadataIdentificationService:
             )
 
     @staticmethod
-    def _verify_episodes(provider, identity, parsed, policy, force_refresh, consume_request):
-        if not parsed.episodes:
-            return _EpisodeVerification(
-                replace(
-                    identity,
-                    season=None,
-                    episode=None,
-                    episodes=(),
-                    episode_title=None,
-                    episode_metadata=(),
-                ),
-                None,
+    def _verify_confirmed_tv(
+        result, provider, parsed, policy, force_refresh, consume_request, *, expected_id
+    ):
+        identity = result.identity
+        if (
+            identity.provider != policy.provider_id
+            or identity.provider_id != expected_id
+            or identity.media_type is not MediaType.TV
+        ):
+            raise MetadataError(
+                MetadataErrorCode.MALFORMED_RESPONSE, "Provider returned a different work"
             )
-        season_number = parsed.season if parsed.season is not None else 1
-        if consume_request is not None:
-            consume_request()
+        candidates = _has_number_candidates(parsed, policy)
+        # Preserve ordinary explicit single-episode correction if the chosen work
+        # doesn't validate. A tentative number or incomplete multi-episode file
+        # is a numbering finding after the work has already been confirmed.
+        retain_work = candidates or (policy.provider_id == "tmdb" and len(parsed.episodes) > 1)
         try:
-            season = provider.get_season(
-                identity.provider_id, season_number, policy, force_refresh=force_refresh
-            )
-        except MetadataError as error:
-            if error.code is MetadataErrorCode.NOT_FOUND:
-                return _EpisodeVerification(None, _season_not_found_reason(identity, season_number))
-            raise
-        return _verified_season(identity, season, season_number, parsed.episodes)
-
-    @staticmethod
-    def _verify_default_season(provider, identity, parsed, policy, force_refresh):
-        seasons = identity.season_numbers
-        supplement = "请补充季号：用同名 NFO 后重新分析；若改名或移入季目录，请从 Files 重新选择。"
-        if seasons is None or len(seasons) >= policy.max_provider_requests:
-            return _EpisodeVerification(None, "无法核实其他季是否有同一集号。" + supplement)
-        episodes = _format_episodes(parsed.episodes)
-        default = None
-        others = []
-        for number in seasons:
-            try:
-                season = provider.get_season(
-                    identity.provider_id, number, policy, force_refresh=force_refresh
+            if candidates:
+                verification = _verify_number_candidates(
+                    provider, identity, parsed, policy, force_refresh, consume_request
                 )
-            except MetadataError as error:
-                if error.code is MetadataErrorCode.NOT_FOUND:
-                    return _EpisodeVerification(None, f"第 {number} 季数据不可用。" + supplement)
-                raise
-            verified = _verified_season(identity, season, number, parsed.episodes)
-            if verified.identity is None:
-                continue
-            if number == 1:
-                default = verified
+            elif not parsed.episodes:
+                verification = _EpisodeVerification(_work_only(identity), None)
             else:
-                others.append(number)
-        if others:
-            matched = ([1] if default is not None else []) + others
-            labels = "、".join(f"第 {number} 季" for number in matched)
-            reason = f"{labels}包含第 {episodes} 集。"
-            if default is None:
-                reason = f"第 1 季没有第 {episodes} 集，" + reason
-            return _EpisodeVerification(None, reason + supplement)
-        return default or _EpisodeVerification(
-            None, f"TMDB 各季均找不到第 {episodes} 集。请核对文件集号或同名 NFO，再重新分析。"
+                season_number = parsed.season if parsed.season is not None else 1
+                verification = _lookup_season(
+                    provider,
+                    identity,
+                    policy,
+                    season_number,
+                    parsed.episodes,
+                    force_refresh,
+                    consume_request,
+                    localized=retain_work,
+                )
+        except MetadataError as error:
+            if not retain_work:
+                raise
+            return replace(
+                result,
+                status=MetadataIdentificationStatus.PROVIDER_ERROR,
+                identity=_work_only(identity),
+                error=error,
+            )
+        if verification.identity is None and not retain_work:
+            match = result.match or CandidateMatchResult(CandidateMatchStatus.NOT_FOUND)
+            return replace(
+                result,
+                status=MetadataIdentificationStatus.METADATA_MISMATCH,
+                identity=None,
+                match=replace(match, reasons=(*match.reasons, verification.reason)),
+            )
+        return _with_episode_verification(result, verification)
+
+
+def _with_episode_verification(result, verification):
+    if verification.identity is not None:
+        return replace(result, identity=verification.identity)
+    return replace(
+        result,
+        identity=_work_only(result.identity),
+        episode_issue=verification.reason,
+        match=replace(
+            result.match or CandidateMatchResult(CandidateMatchStatus.MATCHED),
+            reasons=(verification.reason, *(result.match.reasons if result.match else ())),
+        ),
+    )
+
+
+def _has_number_candidates(parsed: ParseResult, policy: MetadataPolicy) -> bool:
+    return policy.provider_id == "tmdb" and (
+        parsed.episode_candidate is not None or parsed.work_season_candidate is not None
+    )
+
+
+def _work_only(identity: MediaIdentity) -> MediaIdentity:
+    return replace(
+        identity, season=None, episode=None, episodes=(), episode_title=None, episode_metadata=()
+    )
+
+
+def _season_evidence_conflict(parsed: ParseResult, work_season: int | None) -> str | None:
+    sources = {
+        EvidenceSource.FILENAME: "文件名",
+        EvidenceSource.NFO: "同名 NFO",
+        EvidenceSource.SEASON_DIRECTORY: "独立季目录",
+    }
+    claims = {
+        sources[item.source]: int(item.value)
+        for item in parsed.evidence
+        if item.field == "season" and item.source in sources
+    }
+    if work_season is not None:
+        claims["作品目录"] = work_season
+    if len(set(claims.values())) > 1:
+        first, number = next(iter(claims.items()))
+        other, different = next(
+            (source, value) for source, value in claims.items() if value != number
         )
+        return f"{first}标注第 {number} 季，{other}标注第 {different} 季；请核对季号。"
+    return None
 
 
-def _verified_season(identity, season, season_number, episodes):
+def _candidate_season_hint(
+    parsed: ParseResult, identity: MediaIdentity
+) -> tuple[str | None, int | None]:
+    hint = parsed.work_season_candidate
+    work_season = hint.season if hint and _matches_work_titles(identity, (hint.title,)) else None
+    return _season_evidence_conflict(parsed, work_season), work_season
+
+
+def _verify_number_candidates(
+    provider: MetadataProvider,
+    identity: MediaIdentity,
+    parsed: ParseResult,
+    policy: MetadataPolicy,
+    force_refresh: bool,
+    consume_request: Callable[[], None] | None,
+) -> _EpisodeVerification:
+    """Use weak numbering only after the work is independently confirmed."""
+    conflict, work_season = _candidate_season_hint(parsed, identity)
+    if conflict:
+        return _EpisodeVerification(None, conflict)
+    candidate = parsed.episode_candidate
+    episodes = parsed.episodes or ((candidate,) if candidate is not None else ())
+    season = parsed.season if parsed.season is not None else work_season
+    if not episodes:
+        return _EpisodeVerification(
+            None,
+            f"已识别第 {season} 季，缺少集号。"
+            if season is not None
+            else "缺少可核对的季号和集号。",
+        )
+    numbers = identity.season_numbers
+    if season is None:
+        regular = tuple(number for number in numbers or () if number > 0)
+        if len(regular) != 1:
+            label = _format_episodes(episodes)
+            if len(regular) > 1:
+                reason = f"该剧有多季，第 {label} 集的编号不能确定属于哪一季；请补充季号。"
+            else:
+                reason = f"无法从 TMDB 确定唯一常规季；请补充第 {label} 集的季号。"
+            return _EpisodeVerification(None, reason)
+        season = regular[0]
+    if numbers is not None and season not in numbers:
+        return _EpisodeVerification(None, f"TMDB 未列出第 {season} 季；请核对季号。")
+    return _lookup_season(
+        provider,
+        identity,
+        policy,
+        season,
+        episodes,
+        force_refresh,
+        consume_request,
+        weak_evidence=True,
+    )
+
+
+def _lookup_season(
+    provider,
+    identity,
+    policy,
+    number,
+    episodes,
+    force_refresh,
+    consume_request,
+    *,
+    weak_evidence=False,
+    localized=False,
+):
+    if consume_request is not None:
+        consume_request()
+    elif weak_evidence and policy.max_provider_requests < 2:
+        raise MetadataError(MetadataErrorCode.INVALID_REQUEST, "season lookup budget exhausted")
+    try:
+        listed = provider.get_season(
+            identity.provider_id, number, policy, force_refresh=force_refresh
+        )
+    except MetadataError as error:
+        if error.code is MetadataErrorCode.NOT_FOUND:
+            reason = (
+                f"TMDB 找不到第 {number} 季；请核对季号。"
+                if localized or weak_evidence
+                else _season_not_found_reason(identity, number)
+            )
+            return _EpisodeVerification(None, reason)
+        raise
+    if weak_evidence:
+        available = {item.episode for item in listed.episode_metadata}
+        if (
+            listed.provider != identity.provider
+            or listed.provider_id != identity.provider_id
+            or listed.media_type is not MediaType.TV
+            or listed.season != number
+            or len(available) != len(listed.episode_metadata)
+            or any(type(value) is not int or value < 0 for value in available)
+        ):
+            raise MetadataError(MetadataErrorCode.MALFORMED_RESPONSE, "Invalid season details")
+    return _verified_season(
+        identity, listed, number, episodes, localized=localized or weak_evidence
+    )
+
+
+def _verified_season(identity, season, season_number, episodes, *, localized=False):
     available = {item.episode: item for item in season.episode_metadata}
     missing = tuple(number for number in episodes if number not in available)
     if missing:
-        return _EpisodeVerification(None, _episode_missing_reason(identity, season_number, missing))
+        reason = (
+            f"TMDB 第 {season_number} 季缺少第 {_format_episodes(missing)} 集；请核对集号。"
+            if localized
+            else _episode_missing_reason(identity, season_number, missing)
+        )
+        return _EpisodeVerification(None, reason)
     selected = tuple(available[number] for number in episodes)
     return _EpisodeVerification(
         replace(
