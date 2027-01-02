@@ -2021,3 +2021,177 @@ test("Files verifies weak season and episode evidence and keeps alternate copies
     commands.filter((command) => /\/execute$/.test(command.path)),
   ).toHaveLength(1);
 });
+
+test("Task Center explains a destination occupied after batch confirmation", async ({
+  page,
+  request,
+}, testInfo) => {
+  const scope = "SeasonCandidateConflict/雾港 (2022) 第一季";
+  const sourcePaths = [`${scope}/22.mp4`, `${scope}/22高码.mp4`];
+  const reason = "执行前发现目标文件已存在，且未获覆盖授权。本文件未执行整理";
+  const fileState = async (path: string) =>
+    (await adminGet(
+      request,
+      `/__harness__/manual-file-state?file=${encodeURIComponent(path)}`,
+    )) as { sourceExists: boolean; destinationTargets: string[] };
+  expect(
+    (await request.post(`${BASE}/__harness__/register-manual-worker`)).ok(),
+  ).toBe(true);
+  await connect(page);
+  await openOrganizingSource(page);
+  const commands = recordCommands(page);
+  await page
+    .getByRole("button", { name: "SeasonCandidateConflict", exact: true })
+    .click();
+  await page.getByRole("checkbox", { name: "选择 雾港 (2022) 第一季" }).check();
+  await page.getByRole("button", { name: "批量整理" }).click();
+  await expect(page).toHaveURL(/organizeDiscovery=/);
+  const previewId = await driveDiscoveryFor(
+    page,
+    request,
+    new URL(page.url()).searchParams.get("organizeDiscovery")!,
+  );
+  const preview = (await adminGet(
+    request,
+    `/api/operations/organize/previews/${previewId}`,
+  )) as {
+    executionCandidateItemIds: string[];
+    items: Array<{
+      itemId: string;
+      source: { path: string };
+      plan: { destination: { storageRelativePath: string } };
+    }>;
+  };
+  expect(preview.items.map((item) => item.source.path).sort()).toEqual(
+    sourcePaths.sort(),
+  );
+  expect(preview.executionCandidateItemIds).toHaveLength(2);
+  const target = preview.items[0]!.plan.destination.storageRelativePath;
+  expect(target).toContain("S01E22");
+  expect(preview.items[1]!.plan.destination.storageRelativePath).toBe(target);
+  for (const source of sourcePaths) {
+    const before = await fileState(source);
+    expect(before.sourceExists).toBe(true);
+    expect(before.destinationTargets).not.toContain(target);
+  }
+  const card = page.getByRole("dialog", { name: "整理所选文件" });
+  await card.getByRole("button", { name: /整批复核/ }).click();
+  await card.getByRole("button", { name: "确认整理 2 项" }).click();
+  await expect(page).toHaveURL(/run=/);
+  const taskId = new URL(page.url()).searchParams.get("run")!;
+  const worker = await request.post(
+    `${BASE}/__harness__/run-worker?taskId=${taskId}`,
+  );
+  expect(worker.ok()).toBe(true);
+  expect(await worker.json()).toMatchObject({
+    ran: true,
+    taskId,
+    status: "completed",
+  });
+
+  const readResults = () =>
+    adminGet(request, `/__harness__/task-result-state?taskId=${taskId}`);
+  const settled = (await readResults()) as {
+    taskStatus: string;
+    results: Array<{
+      itemId: string;
+      sourcePath: string;
+      status: string;
+      effectCertainty: string;
+      completedOperations: string[];
+    }>;
+  };
+  expect(settled.taskStatus).toBe("completed");
+  expect(settled.results).toHaveLength(2);
+  const failed = settled.results.find((result) => result.status === "FAILED")!;
+  const succeeded = settled.results.find(
+    (result) => result.status === "SUCCESS",
+  )!;
+  expect(failed).toMatchObject({
+    effectCertainty: "none",
+    completedOperations: [],
+  });
+  expect(succeeded).toMatchObject({ effectCertainty: "verified_complete" });
+  expect((await fileState(failed.sourcePath)).sourceExists).toBe(true);
+  expect((await fileState(succeeded.sourcePath)).sourceExists).toBe(false);
+  expect(
+    (await fileState(failed.sourcePath)).destinationTargets.filter(
+      (path) => path === target,
+    ),
+  ).toHaveLength(1);
+
+  // Open the ended Task from the real inventory, not from the preparation card.
+  await page.goto(`${BASE}/operations`);
+  const rowId = `mf-task-center-run-${encodeURIComponent(taskId)}`;
+  const row = page
+    .getByRole("row")
+    .filter({ has: page.locator(`[id="${rowId}"]`) });
+  await expect(row.getByText("已完成", { exact: true })).toBeVisible();
+  await row.getByRole("button").first().click();
+  const detail = page.getByRole("dialog", { name: "运行详情" });
+  const failedRow = detail.locator(`[data-run-item="${failed.itemId}"]`);
+  const evidence = detail.getByRole("region", { name: "条目证据" });
+  const current = evidence
+    .locator(".mf-run-evidence-facts > div")
+    .filter({ has: page.getByText("当前结果", { exact: true }) });
+  const latest = evidence.getByRole("region", { name: "最近一次执行" });
+  async function checkCurrentResult() {
+    await expect(
+      detail.getByRole("heading", {
+        name: "流程已完成，文件结果不一",
+        exact: true,
+      }),
+    ).toBeVisible();
+    const fileResults = detail.getByRole("region", { name: "文件结果" });
+    await expect(fileResults.getByText("成功1", { exact: true })).toBeVisible();
+    await expect(fileResults.getByText("失败1", { exact: true })).toBeVisible();
+    const failedButton = failedRow.getByRole("button", {
+      name: /失败.*查看证据/,
+    });
+    await expect(failedButton).toBeVisible();
+    if ((await failedButton.getAttribute("aria-expanded")) === "false")
+      await failedButton.click();
+    await expect(current.getByText("处理失败", { exact: true })).toBeVisible();
+    await expect(
+      current.getByText(`${reason}。`, { exact: true }),
+    ).toBeVisible();
+    await expect(
+      evidence.getByRole("region", { name: "条目审核与恢复" }),
+    ).toHaveCount(0);
+  }
+  async function checkLatestAttempt() {
+    const diagnostics = evidence.getByText("技术诊断", { exact: true });
+    if (!(await latest.isVisible())) await diagnostics.click();
+    await expect(
+      latest.getByText(`失败原因：${reason}`, { exact: true }),
+    ).toBeVisible();
+    await expect(
+      latest.getByText("效果：无存储变更", { exact: true }),
+    ).toBeVisible();
+    await expect(
+      latest.getByText("没有已完成的存储步骤", { exact: true }),
+    ).toBeVisible();
+  }
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    await checkCurrentResult();
+    await current.scrollIntoViewIfNeeded();
+    await page.screenshot({
+      path: testInfo.outputPath(
+        `destination-revalidation-current-${width}.png`,
+      ),
+    });
+    await checkLatestAttempt();
+    await latest.scrollIntoViewIfNeeded();
+    await page.screenshot({
+      path: testInfo.outputPath(
+        `destination-revalidation-diagnostic-${width}.png`,
+      ),
+    });
+    if (width === 1440) await page.reload();
+  }
+  expect(await readResults()).toEqual(settled);
+  expect(
+    commands.filter((command) => /\/execute$/.test(command.path)),
+  ).toHaveLength(1);
+});

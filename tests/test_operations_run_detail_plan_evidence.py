@@ -44,6 +44,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from mediaflow.application.operations_lifecycle import (
+    bounded_failure_document,
     manual_execution_plan_evidence_operator,
     run_item_evidence_document,
 )
@@ -75,6 +76,78 @@ def _serialized(value: object) -> str:
 
 class RunItemPlanEvidenceJourneyTests(_JourneyFixtureMixin, unittest.TestCase):
     """A. The real managed journey: reviewed plan evidence on the run-item read."""
+
+    def test_pre_execution_destination_collision_explains_existing_failed_records(self):
+        with self.journey() as value:
+            intent = self._create_reviewed_intent(value)
+            preview = self._create_preview(value, intent)
+            status, execution = self._execute(value, preview, intent)
+            self.assertEqual(202, status, execution)
+            # A destination appears after confirmation, before the Worker acts.
+            # Its occupant is not established by the revalidation evidence.
+            target = (
+                value.target_root
+                / preview["items"][0]["plan"]["destination"]["storageRelativePath"]
+            )
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(b"existing destination")
+            source = value.source_root / "One.2001.mkv"
+            original = source.read_bytes()
+            self.assertIsNotNone(value.worker.run_next())
+
+            task_id = execution["taskId"]
+            (item,) = value.repository.list_items(task_id)
+            (result,) = value.repository.list_results(task_id)
+            raw_error = "reviewed destination changed before admission"
+            self.assertEqual(raw_error, item.error)
+            self.assertEqual(raw_error, result.error)
+            self.assertEqual("revalidation_failed", item.stage)
+            self.assertEqual(TaskItemStatus.FAILED, item.status)
+            self.assertEqual("FAILED", result.status)
+            self.assertEqual("none", result.effect_certainty)
+            self.assertEqual((), result.completed_operations)
+            self.assertEqual(
+                PersistentTaskStatus.COMPLETED, value.repository.get_task(task_id).status
+            )
+
+            status, evidence = self._request(
+                value, f"/api/operations/runs/{task_id}/items/{item.item_id}"
+            )
+            self.assertEqual(200, status, evidence)
+            failure = evidence["item"]["failure"]
+            self.assertEqual(failure, evidence["results"][0]["failure"])
+            self.assertEqual("destination_changed", failure["category"])
+            self.assertIn(
+                "pre-execution revalidation without overwrite authorization", failure["message"]
+            )
+            self.assertIn("no organizing operation was performed", failure["message"])
+            self.assertEqual("none", failure["sideEffects"])
+            self.assertFalse(failure["retrySafe"])
+            self.assertIn("re-select the source from Files", failure["nextAction"])
+            self.assertEqual("none", evidence["checkpoint"]["effects"]["certainty"])
+            self.assertEqual("none", evidence["sideEffects"])
+
+            # Reading an already-settled failure never rewrites or replays it.
+            self.assertEqual(item, value.repository.get_item(item.item_id))
+            self.assertEqual((result,), value.repository.list_results(task_id))
+            self.assertEqual(original, source.read_bytes())
+            self.assertEqual(b"existing destination", target.read_bytes())
+            self.assertEqual([], value.source.mutations)
+            self.assertEqual([], value.target.mutations)
+
+    def test_destination_revalidation_reason_does_not_generalize_other_errors(self):
+        for error, category in (
+            ("destination already exists", "destination_collision"),
+            ("attachment destination already exists", "attachment_collision"),
+            (
+                "reviewed destination changed before admission (unrecognized detail)",
+                "workflow_failure",
+            ),
+            ("unrecognized failure", "workflow_failure"),
+        ):
+            with self.subTest(error=error):
+                self.assertEqual(category, bounded_failure_document(error)["category"])
+        self.assertIsNone(bounded_failure_document(None))
 
     def _complete_manual_journey(self, value):
         """Intent -> choice C -> preview -> execute -> Worker completion."""

@@ -3017,6 +3017,70 @@ describe("selected-run detail tabs", () => {
     },
   );
 
+  it("explains a pre-execution destination refusal in both current and recent results", async () => {
+    const failure = {
+      category: "destination_changed",
+      message:
+        "the destination already existed during pre-execution revalidation without overwrite authorization; no organizing operation was performed for this file",
+      durableState:
+        "TaskItem and Result are durable; no Storage mutation was recorded",
+      sideEffects: "none",
+      retrySafe: false,
+      nextAction:
+        "inspect the destination and re-select the source from Files if new organizing is needed",
+    };
+    const item = itemRow({
+      status: "failed",
+      stage: "revalidation_failed",
+      failure,
+    });
+    const document = manualExecutionEvidenceDocument({
+      item,
+      results: [
+        evidenceResultRow({
+          status: "FAILED",
+          effect_certainty: "none",
+          completed_operations: [],
+          failure,
+        }),
+      ],
+    });
+    Object.assign(document.checkpoint as Record<string, unknown>, {
+      status: "failed",
+      raw_stage: "revalidation_failed",
+      effects: {
+        certainty: "none",
+        completed_operations: [],
+        uncertain_effects: [],
+      },
+    });
+    stubFetch(async (input) => {
+      const url = String(input);
+      if (url.startsWith("/api/operations/runs/task-001/items/item-1"))
+        return jsonResponse(document);
+      if (url.startsWith("/api/operations/runs/task-001/items?"))
+        return jsonResponse(itemsPageDocument({ items: [item] }));
+      return stubDetailJourneyResponse(url);
+    });
+    authStore.setToken(TOKEN);
+    renderApp("/operations?run=task-001&item=item-1");
+    const detail = await screen.findByRole("dialog", { name: "运行详情" });
+    const evidence = await findInlineEvidence(detail);
+    const reason = "执行前发现目标文件已存在，且未获覆盖授权。本文件未执行整理";
+    expect(await within(evidence).findByText(`${reason}。`)).toBeVisible();
+    expect(within(evidence).getByText("处理失败")).toBeVisible();
+    await userEvent.setup().click(within(evidence).getByText("技术诊断"));
+    const recent = within(evidence).getByRole("region", {
+      name: "最近一次执行",
+    });
+    expect(within(recent).getByText(`失败原因：${reason}`)).toBeVisible();
+    expect(within(recent).getByText("效果：无存储变更")).toBeVisible();
+    expect(within(recent).getByText("没有已完成的存储步骤")).toBeVisible();
+    expect(
+      within(evidence).queryByRole("region", { name: "条目审核与恢复" }),
+    ).toBeNull();
+  });
+
   it("keeps failure-record and checkpoint next steps distinguishable in the one diagnostics entry", async () => {
     const failedItem = itemRow({
       status: "failed",

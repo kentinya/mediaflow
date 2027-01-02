@@ -5,6 +5,8 @@ const FAILURE_COPY: Readonly<Record<string, string>> = {
   unsupported_capability: "存储不支持所需操作",
   denied_capability: "当前策略未允许所需操作",
   destination_collision: "目标文件已存在",
+  destination_changed:
+    "执行前发现目标文件已存在，且未获覆盖授权。本文件未执行整理",
   attachment_collision: "关联附件目标已存在",
   invalid_destination: "目标路径无效",
   storage_failure: "存储操作未完成",

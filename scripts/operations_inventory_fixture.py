@@ -337,6 +337,8 @@ SEASON_CANDIDATE_FILES = {
     "SeasonCandidates/灯塔笔记 (2023)/22.mp4": "灯塔笔记",
     "SeasonCandidates/迟到的信 (2024) 第二季/22.mp4": "迟到的信",
     "SeasonCandidateConflict/雾港 (2022) 第二季/35高码.mp4": "雾港",
+    "SeasonCandidateConflict/雾港 (2022) 第一季/22.mp4": "雾港",
+    "SeasonCandidateConflict/雾港 (2022) 第一季/22高码.mp4": "雾港",
 }
 _CANDIDATE_SEASONS = {
     "855": {1: (22,), 2: (22, 35)},

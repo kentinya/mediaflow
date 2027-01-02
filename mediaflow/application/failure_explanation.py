@@ -15,6 +15,10 @@ _MESSAGES = {
     "unsupported_capability": "unsupported capability: the configured operation is unavailable",
     "denied_capability": "capability denied: the configured operation is not permitted",
     "destination_collision": "destination collision: the configured destination already exists",
+    "destination_changed": (
+        "the destination already existed during pre-execution revalidation without overwrite "
+        "authorization; no organizing operation was performed for this file"
+    ),
     "attachment_collision": "attachment collision: a related destination already exists",
     "invalid_destination": "invalid destination: execution was refused",
     "storage_failure": "Storage failure: the configured Storage operation did not complete",
@@ -62,6 +66,9 @@ _NEXT = {
     ),
     "destination_collision": (
         "inspect the destination and resolve the collision before explicitly retrying this item"
+    ),
+    "destination_changed": (
+        "inspect the destination and re-select the source from Files if new organizing is needed"
     ),
     "attachment_collision": (
         "inspect the related destination and resolve the collision before explicitly retrying "
@@ -168,6 +175,10 @@ def classify_failure(
         return _classify_storage_code(error.code.value)
     if _is_provider_strategy(strategy):
         return failure_explanation("provider_failure", durable="failed", retry_safe=True)
+    # Manual Worker persists this exact pre-mutation refusal as plain text in
+    # both the TaskItem and Result. Do not infer this boundary from other collisions.
+    if error == "reviewed destination changed before admission":
+        return failure_explanation("destination_changed", durable="none")
     text = _normalized(error)
     category = _category_from_text(text)
     if category is not None:
