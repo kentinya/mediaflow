@@ -313,6 +313,25 @@ test("ResourceLibrary Files keeps a long list inside one viewport", async ({
     checkboxBox!.y + checkboxBox!.height / 2,
   );
   await expect(lastCheckbox).toBeChecked();
+  const batchAction = page.locator(".mf-files-batch-action");
+  await expect(batchAction).toHaveCSS("translate", "0px");
+  for (const viewport of [
+    { width: 1024, height: 600 },
+    { width: 390, height: 560 },
+  ]) {
+    await page.setViewportSize(viewport);
+    await grid.evaluate((element) => {
+      element.scrollTop = element.scrollHeight;
+      window.scrollTo(0, document.documentElement.scrollHeight);
+    });
+    await expect(lastCheckbox).toBeInViewport();
+    const row = (await lastCard.boundingBox())!;
+    const action = (await batchAction.boundingBox())!;
+    expect(row.y + row.height).toBeLessThanOrEqual(action.y);
+  }
+  await lastCheckbox.uncheck();
+  await expect(page.getByRole("button", { name: "批量整理" })).toHaveCount(0);
+
   // A short directory at 1440x900 does not create an unnecessary rail.
   await page
     .getByRole("button", {
@@ -349,6 +368,46 @@ test("ResourceLibrary Files keeps a long list inside one viewport", async ({
   await expect(page.locator("footer.mf-files-footer")).toHaveCount(0);
   await item.uncheck();
   await expect(item).not.toBeChecked();
+});
+
+test("Files selection does not add blank space inside a finished short list", async ({
+  page,
+}, testInfo) => {
+  await openFiles(page, "resource");
+  await page
+    .getByRole("button", {
+      name: "Browser-Grid-Resource-Short-Directory",
+      exact: true,
+    })
+    .click();
+  const checkbox = page.getByRole("checkbox", { name: "选择 grid-short.txt" });
+  await expect(checkbox).toBeVisible();
+  const button = page.getByRole("button", { name: "批量整理" });
+  const list = page.locator(".mf-files-table-scroll");
+  const dimensions = () =>
+    list.evaluate(({ clientHeight, scrollHeight }) => ({
+      clientHeight,
+      scrollHeight,
+      pageScrollHeight: document.documentElement.scrollHeight,
+    }));
+
+  for (const viewport of [
+    { width: 1536, height: 1024 },
+    { width: 390, height: 844 },
+  ]) {
+    await page.setViewportSize(viewport);
+    const before = await dimensions();
+    await checkbox.check();
+    await expect(button).toBeEnabled();
+    await expect(button).toBeInViewport();
+    expect(await dimensions()).toEqual(before);
+    await page.screenshot({
+      path: testInfo.outputPath(`selected-${viewport.width}.png`),
+    });
+    await checkbox.uncheck();
+    await expect(button).toHaveCount(0);
+    expect(await dimensions()).toEqual(before);
+  }
 });
 
 test("MediaLibrary sidebar entry waits for the real default directory", async ({

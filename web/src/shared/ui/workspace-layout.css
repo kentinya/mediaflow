@@ -9,6 +9,16 @@
   padding-bottom: 0;
 }
 
+/* Keep clearance for the floating action outside the list. On desktop the
+   page already has a bounded height, so short directories stay the same size. */
+.mf-files-page:has(.mf-files-batch-action[data-visible="true"]) {
+  --mf-files-batch-clearance: calc(64px + env(safe-area-inset-bottom, 0px));
+}
+
+.mf-files-page:has(.mf-files-batch-action[data-visible="true"] > span) {
+  --mf-files-batch-clearance: calc(100px + env(safe-area-inset-bottom, 0px));
+}
+
 @media (max-width: 850px) {
   /* The fixed 64px navigation rail and the 58px topbar are outside the main
      content, so a viewport-height main must not count them twice. */
@@ -28,12 +38,8 @@
     padding: 18px 14px 28px;
   }
 
-  .mf-files-page:has(.mf-files-batch-action[data-visible="true"]) {
-    padding-bottom: calc(76px + env(safe-area-inset-bottom, 0px));
-  }
-
-  .mf-files-page:has(.mf-files-batch-action > span) {
-    padding-bottom: calc(110px + env(safe-area-inset-bottom, 0px));
+  .mf-files-page {
+    padding-bottom: var(--mf-files-batch-clearance, 28px);
   }
 }
 
@@ -44,6 +50,7 @@
     height: calc(100vh - 58px);
     min-height: 0;
     flex-direction: column;
+    padding-bottom: var(--mf-files-batch-clearance, 28px);
   }
 
   .mf-files-page:has(> .mf-files-layout) > :not(.mf-files-layout) {
@@ -74,14 +81,6 @@
     flex: 1 1 auto;
     height: auto;
     min-height: 0;
-  }
-  .mf-files:has(.mf-files-batch-action[data-visible="true"])
-    .mf-files-table-scroll {
-    padding-bottom: 44px;
-  }
-
-  .mf-files:has(.mf-files-batch-action > span) .mf-files-table-scroll {
-    padding-bottom: 78px;
   }
 }
 
