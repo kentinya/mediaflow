@@ -342,9 +342,8 @@ _CANDIDATE_SEASONS = {
     "855": {1: (22,), 2: (22, 35)},
     "856": {0: (22,), 4: (22,)},
     "857": {2: (22,)},
-}
-
     "858": {1: (1, 45)},
+}
 
 class _SeasonProbeMetadataProvider(_YearSensitiveMetadataProvider):
     """Serve the Season-probe TV identities without touching any other fixture.
