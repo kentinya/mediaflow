@@ -1631,6 +1631,135 @@ class DirectoryWorkIdentificationTests(unittest.TestCase):
         self.provider.get_movie.assert_not_called()
 
 
+class FilenameNumberIdentificationTests(unittest.TestCase):
+    def setUp(self):
+        self.recognition = RecognitionResult(RecognitionType("C", "Type C"))
+        self.policy = MetadataPolicy("auto", "tmdb")
+        self.candidate = MediaCandidate("tmdb", "97", MediaType.TV, "父母爱情", year=2014)
+        self.provider = Mock(provider_id="tmdb", capabilities=ProviderCapabilities())
+        self.provider.search_movie.return_value = ()
+        self.provider.search_tv.return_value = (self.candidate,)
+        self.provider.get_tv.return_value = MediaIdentity(
+            "tmdb", "97", MediaType.TV, "父母爱情", year=2014, season_numbers=(0, 1)
+        )
+        self.provider.get_season.return_value = MediaIdentity(
+            "tmdb",
+            "97",
+            MediaType.TV,
+            "Season 1",
+            season=1,
+            episode_metadata=(EpisodeIdentity(1, "First"), EpisodeIdentity(45, "Last")),
+        )
+        self.service = MetadataIdentificationService(MetadataProviderRegistry((self.provider,)))
+
+    def identify(self, filename="父母爱情.H265.1080P.未删减版.45.mkv", *, folder="下载", **kwargs):
+        parsed = MediaParserService().parse(
+            FileContext("local", "source", f"{folder}/{filename}", filename)
+        )
+        return self.service.identify(self.recognition, parsed, self.policy, **kwargs)
+
+    def test_exact_yearless_work_and_sole_regular_season_verify_the_tail(self):
+        for episode in (1, 45):
+            with self.subTest(episode=episode):
+                result = self.identify(f"父母爱情.H265.1080P.未删减版.{episode:02}.mkv")
+                self.assertEqual(MetadataIdentificationStatus.MATCHED, result.status)
+                self.assertEqual(MediaType.TV, result.lookup_media_type)
+                self.assertEqual(
+                    (1, (episode,)), (result.identity.season, result.identity.episodes)
+                )
+                self.assertGreaterEqual(result.identity.confidence, self.policy.automatic_threshold)
+        for search in (self.provider.search_movie, self.provider.search_tv):
+            query = search.call_args.args[0]
+            self.assertEqual(("父母爱情", None), (query.title_candidate, query.year))
+
+    def test_movie_keeps_its_sequel_number_and_ignores_the_release_tail(self):
+        candidate = MediaCandidate("tmdb", "42", MediaType.MOVIE, "太空续集 2", year=2018)
+        self.provider.search_movie.return_value = (candidate,)
+        self.provider.get_movie.return_value = MediaIdentity(
+            "tmdb",
+            "42",
+            MediaType.MOVIE,
+            candidate.title,
+            year=candidate.year,
+        )
+        self.provider.search_tv.return_value = ()
+        result = self.identify("太空续集.2.2018.H265.1080P.45.mkv")
+        self.assertEqual(MetadataIdentificationStatus.MATCHED, result.status)
+        self.assertEqual("太空续集 2", result.identity.title)
+        self.assertEqual(
+            (MediaType.MOVIE, ()), (result.identity.media_type, result.identity.episodes)
+        )
+        self.provider.get_season.assert_not_called()
+
+    def test_two_exact_works_cannot_be_disambiguated_using_the_episode(self):
+        for other_type in (MediaType.MOVIE, MediaType.TV):
+            with self.subTest(other_type=other_type):
+                other = replace(self.candidate, media_type=other_type, provider_id="98", year=2018)
+                self.provider.search_movie.return_value = (
+                    (other,) if other_type is MediaType.MOVIE else ()
+                )
+                self.provider.search_tv.return_value = (
+                    (self.candidate, other) if other_type is MediaType.TV else (self.candidate,)
+                )
+                result = self.identify()
+                self.assertEqual(MetadataIdentificationStatus.AMBIGUOUS, result.status)
+                self.assertIn("多个可信作品", result.match.reasons[0])
+                self.assertIsNone(result.identity)
+        self.provider.get_tv.assert_not_called()
+        self.provider.get_season.assert_not_called()
+
+    def test_matching_work_stays_unready_for_multiple_seasons_or_a_missing_episode(self):
+        self.provider.get_tv.return_value = replace(
+            self.provider.get_tv.return_value, season_numbers=(1, 2)
+        )
+        result = self.identify()
+        self.assertIn("该剧有多季", result.episode_issue)
+        self.assertEqual(("97", ()), (result.identity.provider_id, result.identity.episodes))
+        self.provider.get_season.assert_not_called()
+
+        self.provider.get_season.return_value = replace(
+            self.provider.get_season.return_value, episode_metadata=(EpisodeIdentity(1, "First"),)
+        )
+        result = self.identify(folder="父母爱情/Season 01")
+        self.assertIn("第 1 季缺少第 45 集", result.episode_issue)
+        self.assertEqual(("97", ()), (result.identity.provider_id, result.identity.episodes))
+        self.provider.get_season.assert_called_once()
+
+    def test_uncorroborated_work_does_not_get_a_season_check(self):
+        self.provider.get_tv.return_value = replace(
+            self.provider.get_tv.return_value, title="另一部剧"
+        )
+        result = self.identify()
+        self.assertEqual(MetadataIdentificationStatus.NEED_CONFIRM, result.status)
+        self.assertIsNone(result.identity)
+        self.assertIn("作品详情未核实", result.match.reasons[0])
+        self.provider.get_season.assert_not_called()
+
+    def test_failed_movie_search_is_not_evidence_for_tv(self):
+        self.provider.search_movie.side_effect = MetadataError(MetadataErrorCode.TIMEOUT, "timeout")
+        result = self.identify()
+        self.assertEqual(MetadataIdentificationStatus.PROVIDER_ERROR, result.status)
+        self.assertIsNone(result.identity)
+        self.provider.get_tv.assert_not_called()
+        self.provider.get_season.assert_not_called()
+
+    def test_manual_movie_choice_does_not_consult_the_tv_catalog(self):
+        parsed = MediaParserService().parse(
+            FileContext(
+                "local", "source", "父母爱情.H265.1080P.45.mkv", "父母爱情.H265.1080P.45.mkv"
+            )
+        )
+        self.provider.get_movie.return_value = MediaIdentity("tmdb", "42", MediaType.MOVIE, "Movie")
+        result = self.service.identify_by_provider_id(
+            self.recognition, "42", MediaType.MOVIE, self.policy, parsed=parsed
+        )
+        self.assertEqual(
+            (MediaType.MOVIE, ()), (result.identity.media_type, result.identity.episodes)
+        )
+        self.provider.search_tv.assert_not_called()
+        self.provider.get_season.assert_not_called()
+
+
 class EpisodeOnlyIdentificationTests(unittest.TestCase):
     def setUp(self) -> None:
         self.recognition = RecognitionResult(RecognitionType("C", "Type C"))

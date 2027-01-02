@@ -865,7 +865,11 @@ class RunOnceApiTests(unittest.TestCase):
             94: ("普通档案", {1: (22,), 2: (22, 35)}),
             95: ("午夜档案", {0: (22,), 4: (22,)}),
             96: ("连接中断", {2: (22,)}),
+            97: ("父母爱情", {1: (1, 2, 45)}),
         }
+        tail_first, tail_last, tail_nfo = (
+            f"父母爱情.H265.1080P.未删减版.{episode:02}.mkv" for episode in (1, 45, 44)
+        )
         success = {
             "山间来信 (2020) [tmdbid-81]/山间来信 1080P 20_21 - 国语中字.mp4": (81, 3, 20),
             "潮汐 前篇 [tmdbid-82]/潮汐 前篇.mp4": (82, 2, 5),
@@ -874,6 +878,8 @@ class RunOnceApiTests(unittest.TestCase):
             "NFO 季集 [tmdbid-91]/NFO 季集 S02E04 20_21.mp4": (91, 3, 6),
             "普通档案 (2020)/Season 02/22.mp4": (94, 2, 22),
             "普通档案 (2020) 第二季/35高码.mp4": (94, 2, 35),
+            tail_first: (97, 1, 1),
+            tail_nfo: (97, 1, 2),
         }
         corrections = {
             "同名作品 [tmdbid-84]/同名作品.mp4": "同名电影与剧集",
@@ -890,14 +896,21 @@ class RunOnceApiTests(unittest.TestCase):
         }
         for relative in (*success, *corrections, *confirmed_unready, failure):
             self.media(f"Automatic/{relative}")
-        for relative in tuple(success)[:3]:
+        files_preview = {path: success[path] for path in (*tuple(success)[:3], tail_first)}
+        files_preview[tail_last] = (97, 1, 45)
+        for relative in files_preview:
             self.media(f"Files/{relative}")
         self.media("Scheduled/定时整理 [tmdbid-93]/定时整理 1080P 2_2.mp4")
         self.media("Scheduled/午夜档案 (2020)/22.mp4")
+        self.media(f"Scheduled/{tail_last}")
         nfo = next(relative for relative in success if relative.startswith("NFO"))
         (self.source_root / "Automatic" / nfo).with_suffix(".nfo").write_text(
             "<episodedetails><showtitle>NFO 季集</showtitle><season>3</season>"
             "<episode>6</episode></episodedetails>",
+            encoding="utf-8",
+        )
+        (self.source_root / "Automatic" / tail_nfo).with_suffix(".nfo").write_text(
+            "<episodedetails><season>1</season><episode>2</episode></episodedetails>",
             encoding="utf-8",
         )
         calls = []
@@ -909,7 +922,9 @@ class RunOnceApiTests(unittest.TestCase):
             kind, key, *season_route = route.split("/")
             if kind == "search":
                 query = params["query"]
-                identity = next((pid for pid in (94, 95, 96) if fixtures[pid][0] == query), None)
+                identity = next(
+                    (pid for pid in (94, 95, 96, 97) if fixtures[pid][0] == query), None
+                )
                 self.assertIsNotNone(identity, query)
                 rows = [{"id": identity, "name": query, "first_air_date": "2020-01-01"}]
                 return FakeResponse(200, {"results": rows if key == "tv" else []})
@@ -949,7 +964,8 @@ class RunOnceApiTests(unittest.TestCase):
             )
 
         def filename(key, season, episode):
-            return f"{fixtures[key][0]} - S{season:02}E{episode:02} - Episode {episode}.mp4"
+            ext = "mkv" if key == 97 else "mp4"
+            return f"{fixtures[key][0]} - S{season:02}E{episode:02} - Episode {episode}.{ext}"
 
         database = self.root / "runtime.sqlite3"
         bootstrap = self.root / "bootstrap.json"
@@ -993,13 +1009,13 @@ class RunOnceApiTests(unittest.TestCase):
                 value, "GET", f"/api/operations/organize/previews/{discovery.preview_id}"
             )
             self.assertEqual(200, status, preview)
-            self.assertEqual(3, len(preview["items"]), preview)
+            self.assertEqual(len(files_preview), len(preview["items"]), preview)
             preview_by_name = {}
             for entry in preview["items"]:
                 plan = entry["plan"]
                 self.assertEqual("previewed", entry["status"], entry)
                 preview_by_name[Path(plan["destination"]["storageRelativePath"]).name] = plan
-            for key, season, episode in tuple(success.values())[:3]:
+            for key, season, episode in files_preview.values():
                 plan = preview_by_name[filename(key, season, episode)]
                 identity = plan["analysis"]["metadata"]["identity"]
                 self.assertEqual(
@@ -1025,7 +1041,7 @@ class RunOnceApiTests(unittest.TestCase):
             self.assertEqual(400, status)
             self.assertFalse(any(path.is_file() for path in self.target_root.rglob("*")))
             self.assertTrue(
-                all((self.source_root / "Files" / path).exists() for path in tuple(success)[:3])
+                all((self.source_root / "Files" / path).exists() for path in files_preview)
             )
 
             calls.clear()
@@ -1104,8 +1120,8 @@ class RunOnceApiTests(unittest.TestCase):
             scheduled_results = {
                 row.provider_id: row for row in value.repository.list_results(scheduled.task_id)
             }
-            self.assertEqual({"93", "95"}, set(scheduled_results))
-            for key, season, episode in ((93, 3, 2), (95, 4, 22)):
+            self.assertEqual({"93", "95", "97"}, set(scheduled_results))
+            for key, season, episode in ((93, 3, 2), (95, 4, 22), (97, 1, 45)):
                 result = scheduled_results[str(key)]
                 self.assertTrue(result.primary_completed, result)
                 self.assertEqual(filename(key, season, episode), Path(result.destination_path).name)

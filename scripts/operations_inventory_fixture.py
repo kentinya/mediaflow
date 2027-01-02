@@ -310,8 +310,13 @@ _DIRECTORY_WORKS = (
     MediaCandidate("tmdb", "855", MediaType.TV, "雾港", year=2022),
     MediaCandidate("tmdb", "856", MediaType.TV, "灯塔笔记", year=2023),
     MediaCandidate("tmdb", "857", MediaType.TV, "迟到的信", year=2024),
+    MediaCandidate("tmdb", "858", MediaType.TV, "父母爱情", year=2014),
 )
 DIRECTORY_WORK_FILES = {
+    **{
+        f"EpisodeProbe/TitleTail/父母爱情.H265.1080P.未删减版.{episode:02}.mkv": "父母爱情"
+        for episode in (1, 44, 45)
+    },
     "DirectoryWorks/剧集/02红色2014.[4Kx264]【242.62GB】豆瓣9.2[hongse]/22.mp4": "红色",
     "DirectoryWorks/剧集/02红色2014.[4Kx264]【242.62GB】豆瓣9.2[hongse]/35高码.mp4": "红色",
     "DirectoryWorks/剧集/归途 (2017)/22.mp4": "归途",
@@ -339,6 +344,7 @@ _CANDIDATE_SEASONS = {
     "857": {2: (22,)},
 }
 
+    "858": {1: (1, 45)},
 
 class _SeasonProbeMetadataProvider(_YearSensitiveMetadataProvider):
     """Serve the Season-probe TV identities without touching any other fixture.

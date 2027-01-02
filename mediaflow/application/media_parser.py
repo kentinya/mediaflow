@@ -167,6 +167,7 @@ _WEAK_WORK_TITLE = re.compile(rf"(?:[0-9]{{1,3}}|[0-9]{{1,4}}[ ._-]*(?:{_NUMBERE
 _NUMBERED_EPISODE = re.compile(
     rf"(?P<episode>[0-9]{{1,3}})(?:[ ._-]*(?P<version>{_NUMBERED_VERSION}))?"
 )
+_TRAILING_EPISODE = re.compile(r"\.(?P<episode>[0-9]{1,3})$")
 _EXTRA_DIRECTORY = re.compile(
     r"(?:extras?|bonus(?: features)?|featurettes?|specials|samples?|trailers?|花絮|预告片?)",
     re.IGNORECASE,
@@ -270,7 +271,8 @@ class FilenameParser:
         evidence: list[ParseEvidence] = []
         episode = self._episode(title_text)
         warnings.extend(episode.warnings)
-        if MALFORMED_EPISODE.search(title_text):
+        malformed_episode = MALFORMED_EPISODE.search(title_text)
+        if malformed_episode:
             warnings.append(
                 ParseWarning(ParseWarningCode.MALFORMED_EPISODE, "malformed episode marker")
             )
@@ -352,11 +354,19 @@ class FilenameParser:
                 )
 
         episode_candidate = None
-        # Match the entire original stem, not a number left after stripping
-        # release annotations, title text or compound episode notation.
+        # A standalone number must occupy the original stem. In a titled
+        # release, accept only a dot-delimited number after known release tags.
         numbered = _NUMBERED_EPISODE.fullmatch(PurePosixPath(original).stem)
-        if numbered:
-            number = int(numbered["episode"])
+        trailing = (
+            _trailing_episode(stem)
+            if title
+            and technical_start is not None
+            and episode.span is None
+            and not malformed_episode
+            else None
+        )
+        if number_match := numbered or trailing:
+            number = int(number_match["episode"])
             if number > 0 and number not in {480, 576, 720}:
                 episode_candidate = number
                 evidence.append(
@@ -367,6 +377,7 @@ class FilenameParser:
                         EvidenceConfidence.LOW,
                     )
                 )
+        if numbered:
             if version := numbered["version"]:
                 versions = (version, *versions)
                 evidence.append(
@@ -622,6 +633,21 @@ def usable_work_title(title: str, *, year: int | None = None) -> bool:
     return bool(title) and (
         (year is not None and title.isdecimal()) or not _WEAK_WORK_TITLE.fullmatch(title)
     )
+
+
+def _trailing_episode(stem: str) -> re.Match[str] | None:
+    tail = _TRAILING_EPISODE.search(stem)
+    if tail is None:
+        return None
+    prefix = FilenameNormalizer.normalize(stem[: tail.start()]).removesuffix(" 未删减版")
+    # Audio/channel numbers and numbered versions are not episode evidence.
+    if any(
+        match.end() == len(prefix)
+        for pattern, _ in (*RESOLUTION_RULES, *SOURCE_RULES, *VIDEO_RULES)
+        for match in pattern.finditer(prefix)
+    ):
+        return tail
+    return None
 
 
 class ParseResultMerger:

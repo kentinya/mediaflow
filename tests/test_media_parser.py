@@ -5,7 +5,10 @@ import unittest
 
 from mediaflow.application.media_parser import MediaParserService, ParserOptions
 from mediaflow.domain.parser import (
+    EvidenceConfidence,
+    EvidenceSource,
     FileContext,
+    ParseEvidence,
     ParserError,
     ParseWarningCode,
 )
@@ -17,9 +20,10 @@ def context(filename: str, *directories: str) -> FileContext:
 
 
 class EpisodeCandidateParsingTests(unittest.TestCase):
-    def test_weak_episode_candidates_use_the_entire_stem(self):
+    def test_standalone_numbers_with_optional_version_are_weak(self):
         for name, number, version in (
             ("22.mp4", 22, None),
+            ("01高码.mkv", 1, "高码"),
             ("35高码.mp4", 35, "高码"),
             ("35_低码率.mp4", 35, "低码率"),
             ("2014.mp4", None, None),
@@ -36,6 +40,48 @@ class EpisodeCandidateParsingTests(unittest.TestCase):
                 parsed = MediaParserService().parse(context(name, "show", "S02"))
                 self.assertEqual((number, version), (parsed.episode_candidate, parsed.version_tag))
                 self.assertEqual((2, ()), (parsed.season, parsed.episodes))
+
+    def test_release_suffix_is_weak_and_does_not_replace_the_work_title(self):
+        for suffix, number in (("01", 1), ("45", 45)):
+            with self.subTest(suffix=suffix):
+                parsed = MediaParserService().parse(
+                    context(f"父母爱情.H265.1080P.未删减版.{suffix}.mkv", "下载")
+                )
+                self.assertEqual("父母爱情", parsed.title_candidate)
+                self.assertEqual(("H265", "1080p"), (parsed.video_codec_tag, parsed.resolution_tag))
+                self.assertEqual((None, None, ()), (parsed.season, parsed.episode, parsed.episodes))
+                self.assertEqual(number, parsed.episode_candidate)
+                self.assertIn(
+                    ParseEvidence(
+                        "episode_candidate",
+                        str(number),
+                        EvidenceSource.FILENAME,
+                        EvidenceConfidence.LOW,
+                    ),
+                    parsed.evidence,
+                )
+
+    def test_technical_numbers_and_explicit_episode_markers_are_not_weak_suffixes(self):
+        for stem in (
+            "电影.2",
+            "电影.2.H265.1080p",
+            "剧名.H265.1080p.2014",
+            "剧名.H265.1080p.720",
+            "剧名.H265.1080p.DDP5.1",
+            "剧名.H265.1080p.AAC.2",
+            "剧名.H265.1080p.音轨.2",
+            "剧名.H265.1080p.v.2",
+            "剧名.H265.1080p.未删减版.v2",
+            "剧名.H265.1080p.00",
+            "剧名.S01E.H265.1080p.45",
+        ):
+            with self.subTest(stem=stem):
+                parsed = MediaParserService().parse(context(stem + ".mkv"))
+                self.assertIsNone(parsed.episode_candidate)
+        parsed = MediaParserService().parse(context("剧名.S01E01.H265.1080p.未删减版.45.mkv"))
+        self.assertEqual(
+            (1, (1,), None), (parsed.season, parsed.episodes, parsed.episode_candidate)
+        )
 
     def test_work_season_candidate_does_not_become_a_parsed_season(self):
         for directory, title, year, number in (

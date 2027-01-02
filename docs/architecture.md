@@ -184,10 +184,13 @@ models. Provider calls support bounded timeouts, rate-limit handling, configured
 rules, language, region and optional proxy. Credentials and raw provider exceptions do not enter
 public evidence or logs.
 
-The parser keeps short numeric filename stems (optionally with an explicit version label)
-separate from explicit episode markers. A version label describes the name, not a measured bitrate. Independent season directories keep their existing
-meaning. A season suffix on a work directory is tentative until its stripped title matches
-the confirmed series or an alias. Numeric filenames do not establish a work or a media type.
+The parser keeps short numeric filename stems (optionally with an explicit version label) and
+dot-delimited episode numbers after filename release tags (for example
+`父母爱情.H265.1080P.未删减版.01.mkv`) separate from explicit episode markers.
+A version label describes the name, not a measured bitrate. Independent season directories keep
+their existing meaning. A season suffix on a work directory is tentative until its stripped title
+matches the confirmed series or an alias. Tentative numbers do not establish a work, a media type,
+or the provider's season size.
 After existing search, tagged ID or operator selection confirms a TMDB series, verify the
 episode in its explicit season or, if no season is given, in the sole listed regular season
 using its actual number. Multiple regular seasons need a season hint; an unmarked special
@@ -260,10 +263,13 @@ leading zero-padded sort label before a Chinese title with a year can be removed
 Full numeric work titles are retained. Generic folders and the library root cannot supply work
 titles; a conflicting folder is not an alias for a reliable filename.
 
-With TMDB and Auto, if the title came only from that folder and season, episode and NFO do not
-establish a type, query both catalogs under one request budget. Automatic adoption requires a
-unique sufficiently supported title/year match and compatible details; plausible competing
-works use the existing candidate choice. A provider failure is not evidence against a type.
+With TMDB and Auto, check both catalogs under one request budget when the title came only
+from the folder without season/episode/NFO evidence, or when a titled filename supplies a
+tentative number without an explicit episode or NFO. A plausible competing work requires a
+candidate choice before checking episodes. Folder-title matches still require a matching year.
+For a titled filename without a year, only a unique exact TV work with compatible details can
+earn the existing season-verification points toward the automatic threshold. A provider failure
+is not evidence against a type.
 A work-only TV match from the folder stays unready until verified season and episode evidence is
 available. Existing explicit query types, user choices and tagged ID paths take precedence.
 For explicit episode markers outside the tentative-number path, the provider

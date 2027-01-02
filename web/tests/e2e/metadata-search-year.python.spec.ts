@@ -1318,6 +1318,116 @@ test("Files verifies episode-only TV in season one and defaults correction to TV
   ).toBeVisible();
 });
 
+test("Files verifies titled episode suffixes before offering confirmation", async ({
+  page,
+  request,
+}, testInfo) => {
+  const files = ["01", "45", "44"].map(
+    (episode) => `父母爱情.H265.1080P.未删减版.${episode}.mkv`,
+  );
+  const fileState = async (name: string) =>
+    adminGet(
+      request,
+      `/__harness__/manual-file-state?file=${encodeURIComponent(`EpisodeProbe/TitleTail/${name}`)}`,
+    );
+  expect(
+    (await request.post(`${BASE}/__harness__/register-manual-worker`)).ok(),
+  ).toBe(true);
+  await clearProbeCalls(request);
+  await connect(page);
+  const commands = recordCommands(page);
+  await openOrganizingSource(page);
+  await page.getByRole("button", { name: "EpisodeProbe", exact: true }).click();
+  await page.getByRole("button", { name: "TitleTail", exact: true }).click();
+  for (const file of files) {
+    await page
+      .getByRole("checkbox", { name: `选择 ${file}`, exact: true })
+      .check();
+  }
+  await page.getByRole("button", { name: "批量整理" }).click();
+  await expect(page).toHaveURL(/organizeDiscovery=/);
+  const id = await driveDiscoveryFor(
+    page,
+    request,
+    new URL(page.url()).searchParams.get("organizeDiscovery")!,
+  );
+  const preview = (await adminGet(
+    request,
+    `/api/operations/organize/previews/${encodeURIComponent(id)}`,
+  )) as {
+    executionCandidateItemIds: string[];
+    items: Array<{ source: { path: string }; itemId: string; plan: unknown }>;
+  };
+  const itemFor = (file: string) =>
+    preview.items.find((item) => item.source.path.endsWith(`/${file}`))!;
+  const card = page.getByRole("dialog", { name: "整理所选文件" });
+  const overview = card.getByRole("region", { name: "本次整理概览" });
+  for (const [file, episode] of [
+    [files[0]!, 1],
+    [files[1]!, 45],
+  ] as const) {
+    const item = itemFor(file);
+    expect(preview.executionCandidateItemIds).toContain(item.itemId);
+    expect(item.plan).toMatchObject({
+      analysis: {
+        parse: { season: null, episodes: [] },
+        metadata: {
+          identity: {
+            mediaType: "tv",
+            title: "父母爱情",
+            season: 1,
+            episodes: [episode],
+          },
+        },
+      },
+    });
+    await expect(
+      overview.getByRole("button", { name: `查看 ${file}` }),
+    ).toContainText("可确认");
+  }
+  expect(preview.executionCandidateItemIds).toHaveLength(2);
+  expect(itemFor(files[2]!).plan).toMatchObject({
+    destination: null,
+    analysis: { metadata: { identity: { title: "父母爱情", episodes: [] } } },
+  });
+  await overview.getByRole("button", { name: `查看 ${files[2]}` }).click();
+  await expect(
+    card.getByText(/TMDB 第 1 季缺少第 44 集/).first(),
+  ).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 680 });
+  await card.screenshot({
+    path: testInfo.outputPath("title-tail-missing-episode-narrow.png"),
+  });
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await card.getByRole("button", { name: "返回整理概览" }).click();
+  await card.getByRole("button", { name: /整批复核/ }).click();
+  const targets = card.getByRole("region", { name: "来源与目标" });
+  await expect(targets).toContainText("Season 01/父母爱情 - S01E01");
+  await expect(targets).toContainText("Season 01/父母爱情 - S01E45");
+  await expect(
+    card.getByRole("button", { name: "确认整理 2 项" }),
+  ).toBeEnabled();
+  await card.screenshot({
+    path: testInfo.outputPath("title-tail-preview-desktop.png"),
+  });
+  expect(await probeCalls(request)).toEqual(
+    expect.arrayContaining([
+      { mediaType: "movie", title: "父母爱情", year: null },
+      { mediaType: "tv", title: "父母爱情", year: null },
+      { providerId: "858", season: 1 },
+    ]),
+  );
+  expect(
+    commands.filter((command) => /\/execute$/.test(command.path)),
+  ).toHaveLength(0);
+  for (const file of files) {
+    expect(await fileState(file)).toEqual({
+      sourceExists: true,
+      destinationTargets: [],
+    });
+  }
+});
+
 test("Task Center verifies explicit episodes and keeps chosen works on numbering failures", async ({
   page,
   request,
