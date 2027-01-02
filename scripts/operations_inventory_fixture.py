@@ -311,11 +311,16 @@ _DIRECTORY_WORKS = (
     MediaCandidate("tmdb", "856", MediaType.TV, "灯塔笔记", year=2023),
     MediaCandidate("tmdb", "857", MediaType.TV, "迟到的信", year=2024),
     MediaCandidate("tmdb", "858", MediaType.TV, "父母爱情", year=2014),
+    MediaCandidate("tmdb", "66616", MediaType.TV, "匆匆那年", year=2014),
 )
 DIRECTORY_WORK_FILES = {
     **{
         f"EpisodeProbe/TitleTail/父母爱情.H265.1080P.未删减版.{episode:02}.mkv": "父母爱情"
         for episode in (1, 44, 45)
+    },
+    **{
+        f"EpisodeProbe/匆匆那年 (2014)/115___{episode:02}.mp4": "匆匆那年"
+        for episode in (1, 16, 17)
     },
     "DirectoryWorks/剧集/02红色2014.[4Kx264]【242.62GB】豆瓣9.2[hongse]/22.mp4": "红色",
     "DirectoryWorks/剧集/02红色2014.[4Kx264]【242.62GB】豆瓣9.2[hongse]/35高码.mp4": "红色",
@@ -345,6 +350,7 @@ _CANDIDATE_SEASONS = {
     "856": {0: (22,), 4: (22,)},
     "857": {2: (22,)},
     "858": {1: (1, 45)},
+    "66616": {1: tuple(range(1, 17))},
 }
 
 

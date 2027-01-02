@@ -187,6 +187,8 @@ public evidence or logs.
 The parser keeps short numeric filename stems (optionally with an explicit version label) and
 dot-delimited episode numbers after filename release tags (for example
 `父母爱情.H265.1080P.未删减版.01.mkv`) separate from explicit episode markers.
+An exact `115___<digits>` stem supplies no work title or year; its tail follows the short
+numeric stem rules and an eligible directory can supply the work title and year.
 A version label describes the name, not a measured bitrate. Independent season directories keep
 their existing meaning. A season suffix on a work directory is tentative until its stripped title
 matches the confirmed series or an alias. Tentative numbers do not establish a work, a media type,

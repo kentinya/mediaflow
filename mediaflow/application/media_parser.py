@@ -167,6 +167,7 @@ _WEAK_WORK_TITLE = re.compile(rf"(?:[0-9]{{1,3}}|[0-9]{{1,4}}[ ._-]*(?:{_NUMBERE
 _NUMBERED_EPISODE = re.compile(
     rf"(?P<episode>[0-9]{{1,3}})(?:[ ._-]*(?P<version>{_NUMBERED_VERSION}))?"
 )
+_115_NUMBERED_STEM = re.compile(r"115___([0-9]+)")
 _TRAILING_EPISODE = re.compile(r"\.(?P<episode>[0-9]{1,3})$")
 _EXTRA_DIRECTORY = re.compile(
     r"(?:extras?|bonus(?: features)?|featurettes?|specials|samples?|trailers?|花絮|预告片?)",
@@ -263,8 +264,11 @@ class FilenameParser:
         return self._parse_text(actual_name, stem, extension)
 
     def _parse_text(self, original: str, stem: str, extension: str) -> ParseResult:
+        original_stem = PurePosixPath(original).stem
+        export_number = _115_NUMBERED_STEM.fullmatch(original_stem)
         normalized = FilenameNormalizer.normalize(stem)
-        title_stem, tag_stem = _release_texts(stem)
+        # A 115 export label supplies no work title, year, or release tags.
+        title_stem, tag_stem = ("", "") if export_number else _release_texts(stem)
         title_text = FilenameNormalizer.normalize(title_stem)
         tag_text = FilenameNormalizer.normalize(tag_stem) if tag_stem != stem else normalized
         warnings: list[ParseWarning] = []
@@ -356,7 +360,7 @@ class FilenameParser:
         episode_candidate = None
         # A standalone number must occupy the original stem. In a titled
         # release, accept only a dot-delimited number after known release tags.
-        numbered = _NUMBERED_EPISODE.fullmatch(PurePosixPath(original).stem)
+        numbered = _NUMBERED_EPISODE.fullmatch(export_number[1] if export_number else original_stem)
         trailing = (
             _trailing_episode(stem)
             if title

@@ -20,6 +20,62 @@ def context(filename: str, *directories: str) -> FileContext:
 
 
 class EpisodeCandidateParsingTests(unittest.TestCase):
+    def test_115_numbered_stems_borrow_the_work_but_not_the_episode_from_the_directory(self):
+        parser = MediaParserService()
+        for suffix, number in (("01", 1), ("16", 16)):
+            with self.subTest(suffix=suffix):
+                filename = f"115___{suffix}.mp4"
+                parsed = parser.parse(
+                    context(filename, "library", "匆匆那年 (2014)"), resource_root="library"
+                )
+                self.assertEqual(("匆匆那年", 2014), (parsed.title_candidate, parsed.year))
+                self.assertTrue(parsed.title_from_directory)
+                self.assertEqual((None, None, ()), (parsed.season, parsed.episode, parsed.episodes))
+                self.assertEqual(number, parsed.episode_candidate)
+                self.assertIn(
+                    ParseEvidence(
+                        "episode_candidate",
+                        str(number),
+                        EvidenceSource.FILENAME,
+                        EvidenceConfidence.LOW,
+                    ),
+                    parsed.evidence,
+                )
+                self.assertEqual(filename, parsed.original_filename)
+
+    def test_115_numbered_stem_requires_an_eligible_work_directory(self):
+        parser = MediaParserService()
+        root = "匆匆那年 (2014)"
+        for directories in ((root,), (root, "下载")):
+            with self.subTest(directories=directories):
+                parsed = parser.parse(context("115___01.mp4", *directories), resource_root=root)
+                self.assertEqual(
+                    ("", None, 1), (parsed.title_candidate, parsed.year, parsed.episode_candidate)
+                )
+
+    def test_115_numbered_stem_reuses_standalone_episode_limits(self):
+        for suffix in ("00", "480", "576", "720", "2014"):
+            with self.subTest(suffix=suffix):
+                parsed = MediaParserService().parse(context(f"115___{suffix}.mp4"))
+                self.assertEqual(
+                    ("", None, None),
+                    (parsed.title_candidate, parsed.year, parsed.episode_candidate),
+                )
+
+    def test_115_numbered_stem_does_not_match_partial_or_normalized_names(self):
+        for stem in ("115_01", "115____01", "115 01", "1115___01", "115___01版", "片名.115___01"):
+            with self.subTest(stem=stem):
+                parsed = MediaParserService().parse(context(stem + ".mp4"))
+                self.assertIsNone(parsed.episode_candidate)
+                self.assertTrue(parsed.title_candidate)
+        parsed = MediaParserService().parse(context("115___S01E04.mp4", "匆匆那年 (2014)"))
+        self.assertEqual(
+            ("匆匆那年", 1, (4,), None),
+            (parsed.title_candidate, parsed.season, parsed.episodes, parsed.episode_candidate),
+        )
+        parsed = MediaParserService().parse(context("1917.mp4", "匆匆那年 (2014)"))
+        self.assertEqual(("1917", None), (parsed.title_candidate, parsed.episode_candidate))
+
     def test_standalone_numbers_with_optional_version_are_weak(self):
         for name, number, version in (
             ("22.mp4", 22, None),

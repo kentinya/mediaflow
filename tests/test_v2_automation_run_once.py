@@ -866,9 +866,13 @@ class RunOnceApiTests(unittest.TestCase):
             95: ("午夜档案", {0: (22,), 4: (22,)}),
             96: ("连接中断", {2: (22,)}),
             97: ("父母爱情", {1: (1, 2, 45)}),
+            66616: ("匆匆那年", {1: range(1, 17)}),
         }
         tail_first, tail_last, tail_nfo = (
             f"父母爱情.H265.1080P.未删减版.{episode:02}.mkv" for episode in (1, 45, 44)
+        )
+        numbered_first, numbered_last, numbered_nfo, numbered_missing = (
+            f"匆匆那年 (2014)/115___{episode:02}.mp4" for episode in (1, 16, 14, 17)
         )
         success = {
             "山间来信 (2020) [tmdbid-81]/山间来信 1080P 20_21 - 国语中字.mp4": (81, 3, 20),
@@ -880,11 +884,15 @@ class RunOnceApiTests(unittest.TestCase):
             "普通档案 (2020) 第二季/35高码.mp4": (94, 2, 35),
             tail_first: (97, 1, 1),
             tail_nfo: (97, 1, 2),
+            numbered_first: (66616, 1, 1),
+            numbered_nfo: (66616, 1, 15),
+            "匆匆那年 (2014)/115___S01E04.mp4": (66616, 1, 4),
         }
         corrections = {
             "同名作品 [tmdbid-84]/同名作品.mp4": "同名电影与剧集",
             "错认标题 [tmdbid-85]/错认标题.mp4": "标题不匹配",
             "错误编号 [tmdbid-92]/错误编号 1080P 21_20.mp4": "集号与全季集数无效",
+            "下载/115___01.mp4": "没有可用的作品标题或 TMDB ID",
         }
         failure = "查询失败 [tmdbid-89]/查询失败 1080P 1_1.mp4"
         confirmed_unready = {
@@ -893,16 +901,20 @@ class RunOnceApiTests(unittest.TestCase):
             "整季合并 [tmdbid-88]/整季合并 S01E01-E30.mp4": ("88", "缺少第 5-7 集"),
             "普通档案 (2020)/22.mp4": ("94", "该剧有多季"),
             "连接中断 (2020)/Season 02/22.mp4": ("96", "TMDB 季集核对请求未完成"),
+            numbered_missing: ("66616", "TMDB 第 1 季缺少第 17 集"),
         }
         for relative in (*success, *corrections, *confirmed_unready, failure):
             self.media(f"Automatic/{relative}")
         files_preview = {path: success[path] for path in (*tuple(success)[:3], tail_first)}
         files_preview[tail_last] = (97, 1, 45)
+        files_preview[numbered_first] = success[numbered_first]
+        files_preview[numbered_last] = (66616, 1, 16)
         for relative in files_preview:
             self.media(f"Files/{relative}")
         self.media("Scheduled/定时整理 [tmdbid-93]/定时整理 1080P 2_2.mp4")
         self.media("Scheduled/午夜档案 (2020)/22.mp4")
         self.media(f"Scheduled/{tail_last}")
+        self.media(f"Scheduled/{numbered_last}")
         nfo = next(relative for relative in success if relative.startswith("NFO"))
         (self.source_root / "Automatic" / nfo).with_suffix(".nfo").write_text(
             "<episodedetails><showtitle>NFO 季集</showtitle><season>3</season>"
@@ -911,6 +923,10 @@ class RunOnceApiTests(unittest.TestCase):
         )
         (self.source_root / "Automatic" / tail_nfo).with_suffix(".nfo").write_text(
             "<episodedetails><season>1</season><episode>2</episode></episodedetails>",
+            encoding="utf-8",
+        )
+        (self.source_root / "Automatic" / numbered_nfo).with_suffix(".nfo").write_text(
+            "<episodedetails><season>1</season><episode>15</episode></episodedetails>",
             encoding="utf-8",
         )
         calls = []
@@ -923,10 +939,13 @@ class RunOnceApiTests(unittest.TestCase):
             if kind == "search":
                 query = params["query"]
                 identity = next(
-                    (pid for pid in (94, 95, 96, 97) if fixtures[pid][0] == query), None
+                    (pid for pid in (94, 95, 96, 97, 66616) if fixtures[pid][0] == query), None
                 )
                 self.assertIsNotNone(identity, query)
-                rows = [{"id": identity, "name": query, "first_air_date": "2020-01-01"}]
+                year = 2014 if identity == 66616 else 2020
+                if identity == 66616 and key == "tv":
+                    self.assertEqual(2014, params.get("first_air_date_year"))
+                rows = [{"id": identity, "name": query, "first_air_date": f"{year}-01-01"}]
                 return FakeResponse(200, {"results": rows if key == "tv" else []})
             key = int(key)
             title, seasons = fixtures[key]
@@ -943,7 +962,7 @@ class RunOnceApiTests(unittest.TestCase):
                     {
                         "id": key,
                         "name": title,
-                        "first_air_date": "2020-01-01",
+                        "first_air_date": "2014-01-01" if key == 66616 else "2020-01-01",
                         "seasons": [{"season_number": number} for number in seasons],
                     },
                 )
@@ -1120,8 +1139,8 @@ class RunOnceApiTests(unittest.TestCase):
             scheduled_results = {
                 row.provider_id: row for row in value.repository.list_results(scheduled.task_id)
             }
-            self.assertEqual({"93", "95", "97"}, set(scheduled_results))
-            for key, season, episode in ((93, 3, 2), (95, 4, 22), (97, 1, 45)):
+            self.assertEqual({"93", "95", "97", "66616"}, set(scheduled_results))
+            for key, season, episode in ((93, 3, 2), (95, 4, 22), (97, 1, 45), (66616, 1, 16)):
                 result = scheduled_results[str(key)]
                 self.assertTrue(result.primary_completed, result)
                 self.assertEqual(filename(key, season, episode), Path(result.destination_path).name)

@@ -1428,6 +1428,99 @@ test("Files verifies titled episode suffixes before offering confirmation", asyn
   }
 });
 
+test("Files analyzes a 115 episode folder and confirms readiness without moving media", async ({
+  page,
+  request,
+}, testInfo) => {
+  const folder = "匆匆那年 (2014)";
+  expect(
+    (await request.post(`${BASE}/__harness__/register-manual-worker`)).ok(),
+  ).toBe(true);
+  await clearProbeCalls(request);
+  await connect(page);
+  const commands = recordCommands(page);
+  await openOrganizingSource(page);
+  await page.getByRole("button", { name: "EpisodeProbe", exact: true }).click();
+  await page
+    .getByRole("checkbox", { name: `选择 ${folder}`, exact: true })
+    .check();
+  await page.getByRole("button", { name: "批量整理" }).click();
+  await expect(page).toHaveURL(/organizeDiscovery=/);
+  const id = await driveDiscoveryFor(
+    page,
+    request,
+    new URL(page.url()).searchParams.get("organizeDiscovery")!,
+  );
+  const preview = (await adminGet(
+    request,
+    `/api/operations/organize/previews/${encodeURIComponent(id)}`,
+  )) as {
+    executionCandidateItemIds: string[];
+    items: Array<{ source: { path: string }; itemId: string; plan: unknown }>;
+  };
+  const card = page.getByRole("dialog", { name: "整理所选文件" });
+  const overview = card.getByRole("region", { name: "本次整理概览" });
+  expect(preview.executionCandidateItemIds).toHaveLength(2);
+  for (const [suffix, episode] of [
+    ["01", 1],
+    ["16", 16],
+  ] as const) {
+    const name = `115___${suffix}.mp4`;
+    const path = `EpisodeProbe/${folder}/${name}`;
+    const item = preview.items.find((entry) => entry.source.path === path)!;
+    expect(preview.executionCandidateItemIds).toContain(item.itemId);
+    expect(item.plan).toMatchObject({
+      analysis: {
+        parse: { titleCandidate: "匆匆那年", year: 2014, episodes: [] },
+        metadata: {
+          identity: {
+            providerId: "66616",
+            title: "匆匆那年",
+            year: 2014,
+            season: 1,
+            episodes: [episode],
+          },
+        },
+      },
+    });
+    await expect(
+      overview.getByRole("button", { name: `查看 ${name}` }),
+    ).toContainText("可确认");
+  }
+  await overview.getByRole("button", { name: "查看 115___17.mp4" }).click();
+  await expect(
+    card.getByText(/TMDB 第 1 季缺少第 17 集/).first(),
+  ).toBeVisible();
+  await card.getByRole("button", { name: "返回整理概览" }).click();
+  await card.getByRole("button", { name: /整批复核/ }).click();
+  const targets = card.getByRole("region", { name: "来源与目标" });
+  await expect(targets).toContainText("Season 01/匆匆那年 - S01E01");
+  await expect(targets).toContainText("Season 01/匆匆那年 - S01E16");
+  await expect(
+    card.getByRole("button", { name: "确认整理 2 项" }),
+  ).toBeEnabled();
+  await card.screenshot({ path: testInfo.outputPath("115-preview.png") });
+  expect(await probeCalls(request)).toEqual(
+    expect.arrayContaining([
+      { mediaType: "movie", title: "匆匆那年", year: 2014 },
+      { mediaType: "tv", title: "匆匆那年", year: 2014 },
+      { providerId: "66616", season: 1 },
+    ]),
+  );
+  expect(
+    commands.filter((command) => /\/execute$/.test(command.path)),
+  ).toHaveLength(0);
+  for (const suffix of ["01", "16", "17"]) {
+    const path = `EpisodeProbe/${folder}/115___${suffix}.mp4`;
+    expect(
+      await adminGet(
+        request,
+        `/__harness__/manual-file-state?file=${encodeURIComponent(path)}`,
+      ),
+    ).toEqual({ sourceExists: true, destinationTargets: [] });
+  }
+});
+
 test("Task Center verifies explicit episodes and keeps chosen works on numbering failures", async ({
   page,
   request,
